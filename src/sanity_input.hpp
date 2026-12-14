@@ -23,7 +23,7 @@ struct CountIndex
                                                 // by gene, sorted into a temporary file; empty for any other input.
     std::vector<std::streampos> tsv_offsets_g;  // Position of the row of each kept gene in the TSV file.
     std::vector<double> cell_totals_c;          // N_c, the total counts of each cell (SI Eq. 9).
-    std::vector<double> gene_totals_g;          // n_g, the total counts of each gene (SI Eq. 15).
+    std::vector<double> gene_totals_g;          // N_g, the total counts of each gene (SI Eq. 15).
     std::vector<std::string> gene_names_g;
     std::vector<std::string> cell_names_c;
 };

@@ -56,10 +56,10 @@ int main(int argc, char **argv)
     }
 
     // Grid of candidate gene variances, computed once here and shared with
-    // get_gene_expression_level. The grid is equally spaced in log(v_g), as in 
+    // get_gene_expression_level. The grid is equally spaced in log(v), as in 
     // SI Section S1.1.4.
     double log_variance_step = std::log(options.variance_max / options.variance_min) / ((double)num_bins - 1);
-    std::vector<double> variance_grid_k(num_bins); // v_b, the candidate values of v_g.
+    std::vector<double> variance_grid_k(num_bins); // v_k, the candidate values of the gene variance v.
     for (int k = 0; k < num_bins; ++k)
         variance_grid_k[k] = options.variance_min * std::exp(log_variance_step * k);
 
@@ -73,7 +73,7 @@ int main(int argc, char **argv)
     #pragma omp parallel num_threads(num_threads)
     {
         std::unique_ptr<sanity::DenseRowReader> thread_reader;
-        std::vector<double> umi_counts_c; // n_gc, the counts of gene g in each cell (SI Eq. 13).
+        std::vector<double> umi_counts_c; // n_c, the counts of gene g in each cell (SI Eq. 13).
         // We create a Scratch space called "workspace" in which all the variables are allocated only once and then reused for all genes treated by this thread.
         GeneWorkspace workspace(num_cells, num_bins, options.variance_method);
         #pragma omp for schedule(dynamic) ordered

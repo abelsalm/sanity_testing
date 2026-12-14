@@ -22,15 +22,15 @@ void write_command_metadata(const SanityOptions &options, int argc, char **argv)
 // whatever the run's options; see field_file_name in sanity_output.cpp.
 enum class OutputField
 {
-    Ltq,                // x*_gc, the posterior log transcription quotients (MARG: averaged over the grid).
-    LtqError,           // epsilon_gc, the posterior error bars on x_gc (MARG: averaged, plus the spread over the grid).
-    MeasuredLtq,        // x^m_gc, the measurement LTQs with the prior divided out.
-    MeasuredLtqError,   // 1/sqrt(n_g f*_gc), the measurement error bars.
-    MeanLtq,            // mu_g, the mean LTQ of the gene (MARG: averaged over the grid).
-    MeanLtqError,       // sigma_mu, the standard deviation of mu_g.
-    GeneVariance,       // v_g, the gene variance.
-    SignalToNoise,      // The signal-to-noise of the gene: the root mean square over the cells of (x*_gc - mu_g) / epsilon_s,gc.
-    VarianceLikelihood  // P(v_b | n_g) on the grid of variances (SI Eq. 34).
+    Ltq,                // x*_c, the posterior log transcription quotients (MARG: x^marg_c, averaged over the grid).
+    LtqError,           // epsilon_c, the posterior error bars on x_c (MARG: averaged, plus the spread over the grid).
+    MeasuredLtq,        // x^m_c, the measured LTQs, with the prior divided out.
+    MeasuredLtqError,   // sigma_c = 1/sqrt(N_g f*_c), the measurement error bars.
+    MeanLtq,            // x_bar*, the mean LTQ of the gene (MARG: averaged over the grid).
+    MeanLtqError,       // epsilon_mu, the posterior error bar on the mean LTQ.
+    GeneVariance,       // v*, the gene variance.
+    SignalToNoise,      // SNR, the signal-to-noise of the gene: the root mean square over the cells of (x*_c - x_bar*) / epsilon_s_c.
+    VarianceLikelihood  // p_k, the posterior probability of v at every grid point v_k (SI Eq. 34).
 };
 
 // The output files of one run. The constructor opens every file and writes the headers and identifier
