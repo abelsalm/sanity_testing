@@ -8,7 +8,7 @@
 #include <vector>
 
 // "SI" is the Supplementary Information of Breda, Zavolan & van Nimwegen, Nat. Biotechnol. 2021.
-// Index letters at the end of a name give what an array runs over: c = cells, b = grid points of the gene variance v_g.
+// Index letters at the end of a name give what an array runs over: c = cells, k = grid points of the gene variance v_g.
 // Where the SI has n_g + 1 (Eqs. 16, 19, 26, 31, 44, 46) this code uses n_g.
 // This is intentional: the prior over alpha_g differs from the one in the SI.
 //
@@ -28,7 +28,7 @@
 
 GeneWorkspace::GeneWorkspace(int num_cells, int num_bins, VarianceMethod variance_method)
     : lambert_log_arg_base_c(num_cells), fractions_c(num_cells),
-      log_weighted_total_b(num_bins), log_likelihood_b(num_bins), mean_ltq_b(num_bins), mean_ltq_error_sq_b(num_bins)
+      q_k(num_bins), log_likelihood_k(num_bins), mean_ltq_k(num_bins), mean_ltq_error_sq_k(num_bins)
 {
     if (variance_method == VarianceMethod::MARG)
     {
@@ -100,10 +100,10 @@ static inline CellErrorBars cell_error_bars(double expected_count, double ltq, d
                                             const CellSums& sums)
 {
     const double scaled_expected_count = expected_count * gene_variance;                   // n_g f*_gc v_g
-    const double renormalised_variance = gene_variance / (scaled_expected_count + 1.0);    // v_gc, the posterior variance with mu_g fixed
+    const double ltq_error_sq_given_mean = gene_variance / (scaled_expected_count + 1.0);    // v_gc, the posterior variance with mu_g fixed
     CellErrorBars bars;
     // epsilon_gc^2 = v_gc + (1/C) v_gc^2 / (v_g - <v>), with C (v_g - <v>) = v_g sum_shrinkage.
-    bars.ltq_error_sq = renormalised_variance + renormalised_variance * renormalised_variance / (gene_variance * sums.sum_shrinkage);
+    bars.ltq_error_sq = ltq_error_sq_given_mean + ltq_error_sq_given_mean * ltq_error_sq_given_mean / (gene_variance * sums.sum_shrinkage);
     bars.measured_ltq = ltq + (ltq - mean_ltq) / scaled_expected_count; // x*_gc with the prior divided out
     bars.measured_ltq_error_sq = 1.0 / expected_count;                   // the inverse of the Poisson precision n_g f*_gc
     const double inverse_curvature = 1.0 / (scaled_expected_count + 1.0);  // 1 - rho_gc
@@ -132,11 +132,11 @@ struct BinSummary
 // posterior over the grid and the selected v_g are unchanged.
 static BinSummary bin_log_likelihood(const std::vector<double>& umi_counts_c, const std::vector<double>& fractions_c,
                                      const std::vector<double>& log_cell_totals_c, double gene_total, double log_gene_total,
-                                     double bin_variance, double log_weighted_total)
+                                     double bin_variance, double q)
 {
     const int num_cells = static_cast<int>(umi_counts_c.size());
     const double total_times_variance = gene_total * bin_variance; // n_g v_b
-    const double centre = log_gene_total - log_weighted_total;     // log(n_g) - q_g, the mean <x*> up to the Newton tolerance.
+    const double centre = log_gene_total - q;     // log(n_g) - q_g, the mean <x*> up to the Newton tolerance.
     CellSums sums{0.0, 0.0, 0.0, num_cells};
     double sum_counts_times_ltq = 0.0;   // sum_c n_gc x*_gc, the data term of the log posterior
     double sum_fractions = 0.0;          // sum_c f*_gc, which is one up to the Newton tolerance
@@ -173,28 +173,28 @@ static BinSummary bin_log_likelihood(const std::vector<double>& umi_counts_c, co
 }
 
 // P(v_b | n_g), the normalised posterior over the grid (SI Eq. 34), from L(v_b) and its maximum over the grid.
-static void normalise_posterior(const std::vector<double>& log_likelihood_b, double max_log_likelihood,
-                                std::vector<double>& variance_likelihood_b)
+static void normalise_posterior(const std::vector<double>& log_likelihood_k, double max_log_likelihood,
+                                std::vector<double>& variance_likelihood_k)
 {
-    const int num_bins = static_cast<int>(log_likelihood_b.size());
+    const int num_bins = static_cast<int>(log_likelihood_k.size());
     double likelihood_sum = 0.0; // The normalisation, sum_b exp(L_b).
-    for (int b = 0; b < num_bins; b++)
+    for (int k = 0; k < num_bins; k++)
     {
-        variance_likelihood_b[b] = log_likelihood_b[b] - max_log_likelihood;
-        variance_likelihood_b[b] = std::exp(variance_likelihood_b[b]);
-        likelihood_sum += variance_likelihood_b[b];
+        variance_likelihood_k[k] = log_likelihood_k[k] - max_log_likelihood;
+        variance_likelihood_k[k] = std::exp(variance_likelihood_k[k]);
+        likelihood_sum += variance_likelihood_k[k];
     }
-    for (int b = 0; b < num_bins; b++)
+    for (int k = 0; k < num_bins; k++)
     {
-        variance_likelihood_b[b] /= likelihood_sum;
+        variance_likelihood_k[k] /= likelihood_sum;
     }
 }
 
 // The grid point whose v_b is reported by the MLE, MAP and EAP methods.
-static int select_variance_bin(VarianceMethod variance_method, const std::vector<double>& variance_likelihood_b,
-                               const std::vector<double>& variance_grid_b, int max_likelihood_bin)
+static int select_variance_bin(VarianceMethod variance_method, const std::vector<double>& variance_likelihood_k,
+                               const std::vector<double>& variance_grid_k, int max_likelihood_bin)
 {
-    const int num_bins = static_cast<int>(variance_grid_b.size());
+    const int num_bins = static_cast<int>(variance_grid_k.size());
     int selected_bin = 0;
     if (variance_method == VarianceMethod::MLE)
     {
@@ -206,31 +206,31 @@ static int select_variance_bin(VarianceMethod variance_method, const std::vector
         // of a grid point divided by its width. The grid is equally spaced in log(v_g), so the width of a grid
         // point is proportional to v_b, and EAP and MARG, which weigh the grid points by their mass, assume the same prior.
         double max_posterior = -1e+100;
-        for (int b = 0; b < num_bins; b++)
+        for (int k = 0; k < num_bins; k++)
         {
-            const double posterior = variance_likelihood_b[b] / variance_grid_b[b];
+            const double posterior = variance_likelihood_k[k] / variance_grid_k[k];
             if (posterior > max_posterior)
             {
                 max_posterior = posterior;
-                selected_bin = b;
+                selected_bin = k;
             }
         }
     }
     else if (variance_method == VarianceMethod::EAP)
     {
         double posterior_mean_variance = 0.0;
-        for (int b = 0; b < num_bins; b++)
+        for (int k = 0; k < num_bins; k++)
         {
-            posterior_mean_variance += variance_likelihood_b[b] * variance_grid_b[b];
+            posterior_mean_variance += variance_likelihood_k[k] * variance_grid_k[k];
         }
         double min_distance = 1e+100;
-        for (int b = 0; b < num_bins; b++)
+        for (int k = 0; k < num_bins; k++)
         {
-            const double distance = std::fabs(variance_grid_b[b] - posterior_mean_variance);
+            const double distance = std::fabs(variance_grid_k[k] - posterior_mean_variance);
             if (distance < min_distance)
             {
                 min_distance = distance;
-                selected_bin = b;
+                selected_bin = k;
             }
         }
     }
@@ -244,15 +244,15 @@ static int select_variance_bin(VarianceMethod variance_method, const std::vector
 // MLE, MAP and EAP: report v_b, and every estimate at the selected grid point.
 // Two passes over the cells: x*_gc and the sums (compute_ltqs), then the error bars and x^m_gc.
 static void estimate_at_selected_bin(int selected_bin, const std::vector<double>& umi_counts_c, double gene_total, double log_gene_total,
-                                     const std::vector<double>& variance_grid_b, const std::vector<double>& log_cell_totals_c,
+                                     const std::vector<double>& variance_grid_k, const std::vector<double>& log_cell_totals_c,
                                      GeneWorkspace& workspace, RowComputation& result)
 {
     const int num_cells = static_cast<int>(umi_counts_c.size());
-    const double gene_variance = variance_grid_b[selected_bin];
-    const double log_weighted_total = workspace.log_weighted_total_b[selected_bin];
+    const double gene_variance = variance_grid_k[selected_bin];
+    const double q = workspace.q_k[selected_bin];
     const std::vector<double>& fractions_c = workspace.fractions_c;
     result.gene_variance = gene_variance;
-    reconstruct_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, gene_variance, num_cells, log_weighted_total, log_cell_totals_c.data());
+    reconstruct_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, gene_variance, num_cells, q, log_cell_totals_c.data());
     const CellSums sums = compute_ltqs(fractions_c, log_gene_total, gene_total * gene_variance, log_cell_totals_c, result.ltq_c.data());
     result.mean_ltq = sums.sum_ltq / num_cells; // mu_g = <x*>
     result.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, gene_variance, num_cells); // sigma_mu^2
@@ -276,12 +276,12 @@ static void estimate_at_selected_bin(int selected_bin, const std::vector<double>
 // same way as x*_gc, with 1/(n_g f*_gc(v_b)) as the variance at each grid point, and so are the signal
 // s*_gc(v_b) = x*_gc(v_b) - mu_g(v_b) and its variance epsilon_s,gc^2(v_b), for the signal-to-noise.
 static void marginalise_over_variance(const std::vector<double>& umi_counts_c, double gene_total, double log_gene_total,
-                                      const std::vector<double>& variance_grid_b, const std::vector<double>& log_cell_totals_c,
+                                      const std::vector<double>& variance_grid_k, const std::vector<double>& log_cell_totals_c,
                                       GeneWorkspace& workspace, RowComputation& result)
 {
     const int num_cells = static_cast<int>(umi_counts_c.size());
-    const int num_bins = static_cast<int>(variance_grid_b.size());
-    const std::vector<double>& variance_likelihood_b = result.variance_likelihood_b;
+    const int num_bins = static_cast<int>(variance_grid_k.size());
+    const std::vector<double>& variance_likelihood_k = result.variance_likelihood_k;
     const std::vector<double>& fractions_c = workspace.fractions_c;
     double* bin_ltq_c = workspace.bin_ltq_c.data();
     // sum_b P(v_b) (x*_gc(v_b) - <x*_gc>)^2 so far, in West's update, and the same for x^m_gc.
@@ -306,13 +306,13 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
 
     // Second pass over the grid: the cell estimates at every grid point with nonzero weight.
     double weight_so_far = 0.0; // sum of P(v_b) over the grid points seen so far.
-    for (int b = 0; b < num_bins; ++b)
+    for (int k = 0; k < num_bins; ++k)
     {
-        const double weight = variance_likelihood_b[b];
+        const double weight = variance_likelihood_k[k];
         if (weight == 0.0) continue;
         weight_so_far += weight;
-        const double bin_variance = variance_grid_b[b];
-        reconstruct_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, bin_variance, num_cells, workspace.log_weighted_total_b[b], log_cell_totals_c.data());
+        const double bin_variance = variance_grid_k[k];
+        reconstruct_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, bin_variance, num_cells, workspace.q_k[k], log_cell_totals_c.data());
         const CellSums sums = compute_ltqs(fractions_c, log_gene_total, gene_total * bin_variance, log_cell_totals_c, bin_ltq_c);
         const double bin_mean_ltq = sums.sum_ltq / num_cells; // mu_g(v_b)
         for (int c = 0; c < num_cells; ++c)
@@ -349,79 +349,79 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
 
     // The mean LTQ averaged over the grid, and its variance with sigma_mu^2(v_b) from stage 1.
     double mean_ltq = 0.0;
-    for (int b = 0; b < num_bins; b++)
+    for (int k = 0; k < num_bins; k++)
     {
-        mean_ltq += variance_likelihood_b[b] * workspace.mean_ltq_b[b];
+        mean_ltq += variance_likelihood_k[k] * workspace.mean_ltq_k[k];
     }
     double mean_ltq_error_sq = 0.0;
-    for (int b = 0; b < num_bins; b++)
+    for (int k = 0; k < num_bins; k++)
     {
-        const double deviation = workspace.mean_ltq_b[b] - mean_ltq;
-        mean_ltq_error_sq += variance_likelihood_b[b] * (workspace.mean_ltq_error_sq_b[b] + deviation * deviation);
+        const double deviation = workspace.mean_ltq_k[k] - mean_ltq;
+        mean_ltq_error_sq += variance_likelihood_k[k] * (workspace.mean_ltq_error_sq_k[k] + deviation * deviation);
     }
     result.mean_ltq = mean_ltq;
     result.mean_ltq_error_sq = mean_ltq_error_sq;
 
     // The reported v_g is the posterior mean of the variance.
     double gene_variance = 0.0;
-    for (int b = 0; b < num_bins; ++b)
+    for (int k = 0; k < num_bins; ++k)
     {
-        gene_variance += variance_grid_b[b] * variance_likelihood_b[b];
+        gene_variance += variance_grid_k[k] * variance_likelihood_k[k];
     }
     result.gene_variance = gene_variance;
 }
 
-RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c, double gene_total, const std::vector<double> &variance_grid_b,
+RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c, double gene_total, const std::vector<double> &variance_grid_k,
                                          VarianceMethod variance_method, const std::vector<double>& log_cell_totals_c,
                                          double sum_cell_totals, GeneWorkspace& workspace)
 {
     const int num_cells = static_cast<int>(umi_counts_c.size());
-    const int num_bins = static_cast<int>(variance_grid_b.size());
+    const int num_bins = static_cast<int>(variance_grid_k.size());
     const double log_gene_total = std::log(gene_total); // log(n_g).
 
     // Stage 1: fit every grid point, keeping q_g(v_b), L(v_b), mu_g(v_b) and sigma_mu^2(v_b).
-    std::optional<double> previous_log_weighted_total; // q_g of the previous grid point, the starting guess for the next fit.
+    std::optional<double> previous_q; // q_g of the previous grid point, the starting guess for the next fit.
     double max_log_likelihood = -1e+100; // Maximum of L(v_b) over the grid.
     int max_likelihood_bin = 0; // Grid point at which L(v_b) is maximal (the MLE).
-    for (int b = 0; b < num_bins; ++b)
+    for (int k = 0; k < num_bins; ++k)
     {
-        const double bin_variance = variance_grid_b[b];
-        // We fit log_weighted_total = q_g(v_b) (SI Eq. 22); fit_fractions also fills fractions_c with f*_gc.
-        const double log_weighted_total = fit_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, bin_variance, num_cells, previous_log_weighted_total, log_cell_totals_c.data(), sum_cell_totals, workspace.lambert_log_arg_base_c.data());
+        const double bin_variance = variance_grid_k[k];
+        // We fit q = q_g(v_b) (SI Eq. 22); fit_fractions also fills fractions_c with f*_gc.
+        const double q = fit_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, bin_variance, num_cells, previous_q, log_cell_totals_c.data(), sum_cell_totals, workspace.lambert_log_arg_base_c.data());
 
-        previous_log_weighted_total = log_weighted_total;
-        workspace.log_weighted_total_b[b] = log_weighted_total;
+        previous_q = q;
+        workspace.q_k[k] = q;
 
         // Log marginal likelihood L(v_b) at this grid point, stored per grid point, while tracking the maximum for the MLE.
-        const BinSummary summary = bin_log_likelihood(umi_counts_c, workspace.fractions_c, log_cell_totals_c, gene_total, log_gene_total, bin_variance, log_weighted_total);
-        workspace.log_likelihood_b[b] = summary.log_likelihood;
-        workspace.mean_ltq_b[b] = summary.mean_ltq;
-        workspace.mean_ltq_error_sq_b[b] = summary.mean_ltq_error_sq;
+        const BinSummary summary = bin_log_likelihood(umi_counts_c, workspace.fractions_c, log_cell_totals_c, gene_total, log_gene_total, bin_variance, q);
+        workspace.log_likelihood_k[k] = summary.log_likelihood;
+        workspace.mean_ltq_k[k] = summary.mean_ltq;
+        workspace.mean_ltq_error_sq_k[k] = summary.mean_ltq_error_sq;
         if (summary.log_likelihood > max_log_likelihood)
         {
             max_log_likelihood = summary.log_likelihood;
-            max_likelihood_bin = b;
+            max_likelihood_bin = k;
         }
     }
 
     RowComputation result;
-    result.variance_likelihood_b.resize(num_bins);
+    result.variance_likelihood_k.resize(num_bins);
     result.ltq_c.resize(num_cells);
     result.ltq_error_sq_c.resize(num_cells);
     result.measured_ltq_c.resize(num_cells);
     result.measured_ltq_error_sq_c.resize(num_cells);
-    normalise_posterior(workspace.log_likelihood_b, max_log_likelihood, result.variance_likelihood_b);
+    normalise_posterior(workspace.log_likelihood_k, max_log_likelihood, result.variance_likelihood_k);
 
     // Stage 2: the reported estimates, either at one grid point or averaged over the grid.
     if (variance_method == VarianceMethod::MARG)
     {
-        marginalise_over_variance(umi_counts_c, gene_total, log_gene_total, variance_grid_b, log_cell_totals_c, workspace, result);
+        marginalise_over_variance(umi_counts_c, gene_total, log_gene_total, variance_grid_k, log_cell_totals_c, workspace, result);
     }
     else
     {
         // The grid point used depends on the variance method: the maximum likelihood (MLE), the posterior maximum (MAP), or the point closest to the posterior mean of v_g (EAP).
-        const int selected_bin = select_variance_bin(variance_method, result.variance_likelihood_b, variance_grid_b, max_likelihood_bin);
-        estimate_at_selected_bin(selected_bin, umi_counts_c, gene_total, log_gene_total, variance_grid_b, log_cell_totals_c, workspace, result);
+        const int selected_bin = select_variance_bin(variance_method, result.variance_likelihood_k, variance_grid_k, max_likelihood_bin);
+        estimate_at_selected_bin(selected_bin, umi_counts_c, gene_total, log_gene_total, variance_grid_k, log_cell_totals_c, workspace, result);
     }
     return result;
 }

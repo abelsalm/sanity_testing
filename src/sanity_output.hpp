@@ -48,7 +48,7 @@ public:
     };
 
     SanityOutput(const SanityOptions &options, const std::vector<std::string> &gene_names_g,
-                 const std::vector<std::string> &cell_names_c, const std::vector<double> &variance_grid_b);
+                 const std::vector<std::string> &cell_names_c, const std::vector<double> &variance_grid_k);
 
     PreparedRow prepare_row(const RowComputation &result, const std::string &gene_name) const;
     void write_row(const PreparedRow &row);

@@ -26,7 +26,7 @@ struct RowComputation
     double mean_ltq_error_sq;                    // sigma_mu^2, the variance of mu_g (MARG: averaged, plus the spread over the grid).
     double gene_variance;                        // v_g, the prior variance of the LTQs across cells.
     double signal_to_noise;                      // The root mean square over the cells of s*_gc / epsilon_s,gc, with the signal s*_gc = x*_gc - mu_g and epsilon_s,gc^2 the posterior variance of x_gc - <x_g> (MARG: both averaged over the grid, the variance with the spread).
-    std::vector<double> variance_likelihood_b;   // P(v_b | n_g), the posterior of v_g on the grid of variances (SI Eq. 34).
+    std::vector<double> variance_likelihood_k;   // P(v_b | n_g), the posterior of v_g on the grid of variances (SI Eq. 34).
 };
 
 // Scratch space of one thread, allocated once and reused for every gene the thread fits.
@@ -36,10 +36,10 @@ struct GeneWorkspace
 
     std::vector<double> lambert_log_arg_base_c;  // Q_c, the per-cell constants of the fit at one v_g (SI Eq. 24), used by fit_fractions.
     std::vector<double> fractions_c;             // f*_gc, the fraction of the gene's counts expected in each cell.
-    std::vector<double> log_weighted_total_b;    // q_g(v_b) at every grid point (SI Eq. 22).
-    std::vector<double> log_likelihood_b;        // L(v_b), the log marginal likelihood at every grid point.
-    std::vector<double> mean_ltq_b;              // mu_g(v_b) = <x*_g(v_b)> at every grid point.
-    std::vector<double> mean_ltq_error_sq_b;     // sigma_mu^2(v_b) at every grid point.
+    std::vector<double> q_k;    // q_g(v_b) at every grid point (SI Eq. 22).
+    std::vector<double> log_likelihood_k;        // L(v_b), the log marginal likelihood at every grid point.
+    std::vector<double> mean_ltq_k;              // mu_g(v_b) = <x*_g(v_b)> at every grid point.
+    std::vector<double> mean_ltq_error_sq_k;     // sigma_mu^2(v_b) at every grid point.
     std::vector<double> bin_ltq_c;               // x*_gc at the current grid point; MARG only.
     std::vector<double> ltq_spread_c;            // The spread of x*_gc(v_b) over the grid seen so far, in West's update; MARG only.
     std::vector<double> measured_ltq_spread_c;   // The same spread of x^m_gc(v_b); MARG only.
@@ -51,8 +51,8 @@ struct GeneWorkspace
 // Fits one gene: the LTQ of every cell with its error bar, the measurement LTQs, the mean LTQ, the gene variance and the signal-to-noise.
 // umi_counts_c = n_gc, the counts of this gene in each cell (SI Eq. 13); gene_total = n_g, their sum (SI Eq. 15).
 // log_cell_totals_c = log(N_c), the log of the total counts of each cell (SI Eq. 9); sum_cell_totals = sum_c N_c.
-// variance_grid_b = v_b, the candidate values of the gene variance (SI Section S1.1.4).
-RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c, double gene_total, const std::vector<double> &variance_grid_b,
+// variance_grid_k = v_b, the candidate values of the gene variance (SI Section S1.1.4).
+RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c, double gene_total, const std::vector<double> &variance_grid_k,
                                          VarianceMethod variance_method, const std::vector<double>& log_cell_totals_c,
                                          double sum_cell_totals, GeneWorkspace& workspace);
 
