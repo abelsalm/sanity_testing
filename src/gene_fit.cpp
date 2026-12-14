@@ -25,7 +25,7 @@
 //   sigma_c^2         1 / (N_g f*_c), the measurement variance of cell c
 //   epsilon_c|mu^2    v sigma_c^2 / (v + sigma_c^2), the posterior variance x_c would have if mu were fixed
 //   epsilon_c^2       <(x_c - x*_c)^2>, the posterior variance of x_c
-//   epsilon_mu^2      <(x_bar - x_bar*)^2>, the posterior variance of the mean LTQ
+//   epsilon_xbar^2    <(x_bar - x_bar*)^2>, the posterior variance of the mean LTQ x_bar (not of the prior mean mu)
 //   s_c               x_c - x_bar, the signal of cell c, with estimate s*_c = x*_c - x_bar*
 //   epsilon_s_c^2     <(s_c - s*_c)^2>, the posterior variance of the signal
 //   SNR               the signal-to-noise of the gene
@@ -42,8 +42,8 @@
 //
 // get_gene_expression_level (at the end of this file) has two stages:
 //   1. One pass over the grid v_k. At each grid point fit_fractions solves for q and the fractions f*_c, from
-//      which the log likelihood log P(n|N; v_k), the mean LTQ x_bar*(v_k) and its variance epsilon_mu^2(v_k)
-//      follow. Only q, the log likelihood, x_bar* and epsilon_mu^2 are kept per grid point.
+//      which the log likelihood log P(n|N; v_k), the mean LTQ x_bar*(v_k) and its variance epsilon_xbar^2(v_k)
+//      follow. Only q, the log likelihood, x_bar* and epsilon_xbar^2 are kept per grid point.
 //   2. Either one grid point is selected and the cell estimates are made there (MLE, MAP, EAP), or a second pass over
 //      the grid makes the cell estimates at every grid point and averages them with the weights p_k (MARG).
 // Both branches make the cell estimates with the same functions: reconstruct_fractions (fit_frac.cpp), which gives
@@ -99,7 +99,7 @@ static CellSums compute_ltqs(const std::vector<double>& fractions_c, double log_
     return sums;
 }
 
-// epsilon_mu^2 at one v: bar(epsilon_c|mu^2) / (C (1 - bar(epsilon_c|mu^2) / v)), written with the sums of CellSums.
+// epsilon_xbar^2 at one v: bar(epsilon_c|mu^2) / (C (1 - bar(epsilon_c|mu^2) / v)), written with the sums of CellSums.
 static inline double mean_ltq_error_sq_from_sums(const CellSums& sums, double gene_variance, int num_cells)
 {
     return gene_variance * sums.sum_inverse_curvature / (num_cells * sums.sum_shrinkage);
@@ -147,7 +147,7 @@ struct BinSummary
 {
     double log_likelihood;     // log P(n|N; v_k)
     double mean_ltq;           // x_bar*(v_k)
-    double mean_ltq_error_sq;  // epsilon_mu^2(v_k)
+    double mean_ltq_error_sq;  // epsilon_xbar^2(v_k)
 };
 
 // log P(n|N; v_k), the log likelihood of the gene variance at one grid point, from f*_c and q at that point, with
@@ -287,7 +287,7 @@ static void estimate_at_selected_bin(int selected_bin, const std::vector<double>
     reconstruct_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, gene_variance, num_cells, q, log_cell_totals_c.data());
     const CellSums sums = compute_ltqs(fractions_c, log_gene_total, gene_total * gene_variance, log_cell_totals_c, result.ltq_c.data());
     result.mean_ltq = sums.sum_ltq / num_cells; // x_bar*
-    result.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, gene_variance, num_cells); // epsilon_mu^2
+    result.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, gene_variance, num_cells); // epsilon_xbar^2
     double sum_squared_ratio = 0.0; // sum_c (s*_c / epsilon_s_c)^2, summed over the cells in order.
     for (int c = 0; c < num_cells; ++c)
     {
@@ -380,7 +380,7 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
     result.signal_to_noise = std::sqrt(sum_squared_ratio / num_cells); // SNR
 
     // x_bar^marg = sum_k p_k x_bar*(v_k), and its variance
-    // (epsilon^marg_mu)^2 = sum_k p_k [epsilon_mu^2(v_k) + (x_bar*(v_k) - x_bar^marg)^2], with the values of stage 1.
+    // (epsilon^marg_xbar)^2 = sum_k p_k [epsilon_xbar^2(v_k) + (x_bar*(v_k) - x_bar^marg)^2], with the values of stage 1.
     double mean_ltq = 0.0;
     for (int k = 0; k < num_bins; k++)
     {
@@ -412,7 +412,7 @@ RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c
     const int num_bins = static_cast<int>(variance_grid_k.size());
     const double log_gene_total = std::log(gene_total); // log(N_g).
 
-    // Stage 1: fit every grid point, keeping q, log P(n|N; v_k), x_bar*(v_k) and epsilon_mu^2(v_k).
+    // Stage 1: fit every grid point, keeping q, log P(n|N; v_k), x_bar*(v_k) and epsilon_xbar^2(v_k).
     std::optional<double> previous_q; // q of the previous grid point, the starting guess for the next fit.
     double max_log_likelihood = -1e+100; // Maximum of log P(n|N; v_k) over the grid.
     int max_likelihood_bin = 0; // Grid point at which log P(n|N; v_k) is maximal (the MLE).

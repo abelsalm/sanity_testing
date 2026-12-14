@@ -4,7 +4,7 @@
 
 The notation is that of the comments in src/gene_fit.cpp: n_c and N_g the counts of the gene in cell c and in total,
 x*_c the posterior LTQ and x_bar* its mean over the cells, v the gene variance, f*_c the expected fraction of the
-counts, q = -bar(log(f*/N)), epsilon_c^2 and epsilon_mu^2 the posterior variances of x_c and of the mean LTQ,
+counts, q = -bar(log(f*/N)), epsilon_c^2 and epsilon_xbar^2 the posterior variances of x_c and of the mean LTQ,
 epsilon_c|mu^2 the posterior variance of x_c with the prior mean fixed, x^m_c and sigma_c^2 the measured LTQ and its
 variance, s_c = x_c - x_bar the signal and epsilon_s_c^2 its posterior variance, v_k and p_k the grid and its posterior.
 
@@ -99,7 +99,7 @@ def log_likelihood_si(counts, N_g, v, log_N, f, q):
 
 
 def estimates_at(counts, N_g, v, log_N, f):
-    """Everything the fit reports at one v: x*_c, epsilon_c^2, x^m_c, sigma_c^2, x_bar* and epsilon_mu^2."""
+    """Everything the fit reports at one v: x*_c, epsilon_c^2, x^m_c, sigma_c^2, x_bar* and epsilon_xbar^2."""
     C = counts.size
     x = np.log(f) + np.log(N_g) - log_N                # x*_c, the posterior LTQ
     x_bar = x.mean()                                   # x_bar*, the mean LTQ
@@ -107,16 +107,16 @@ def estimates_at(counts, N_g, v, log_N, f):
     mean_eps_sq_given_mu = eps_sq_given_mu.mean()      # bar(epsilon_c|mu^2)
     # epsilon_c^2, the posterior variance, uncertainty of the mean included.
     eps_sq = eps_sq_given_mu + eps_sq_given_mu ** 2 / (C * (v - mean_eps_sq_given_mu))
-    eps_mu_sq = (mean_eps_sq_given_mu / C) / (1 - mean_eps_sq_given_mu / v)  # epsilon_mu^2, the variance of the mean LTQ
+    eps_xbar_sq = (mean_eps_sq_given_mu / C) / (1 - mean_eps_sq_given_mu / v)  # epsilon_xbar^2, the variance of the mean LTQ
     x_m = x + (x - x_bar) / (N_g * f * v)              # x^m_c, the measured LTQ: the prior divided out
     sigma_sq = 1 / (N_g * f)                           # sigma_c^2, its variance
     # The noise of the signal-to-noise: epsilon_s_c^2, the posterior variance of the signal s_c = x_c - x_bar, from its
     # three terms <(x_c - x*_c)^2> + <(x_bar - x_bar*)^2> - 2 <(x_c - x*_c)(x_bar - x_bar*)>, with the last expectation
     # the mean of a row of the covariance matrix K. Sanity uses a closed form in epsilon_c|mu^2 / v instead.
     cov_with_mean = eps_sq_given_mu * v / (C * (v - mean_eps_sq_given_mu))
-    eps_s_sq = eps_sq + eps_mu_sq - 2 * cov_with_mean
+    eps_s_sq = eps_sq + eps_xbar_sq - 2 * cov_with_mean
     signal = x - x_bar                                 # s*_c, the estimated signal
-    return dict(x=x, eps_sq=eps_sq, x_m=x_m, sigma_sq=sigma_sq, x_bar=x_bar, eps_mu_sq=eps_mu_sq, eps_sq_given_mu=eps_sq_given_mu,
+    return dict(x=x, eps_sq=eps_sq, x_m=x_m, sigma_sq=sigma_sq, x_bar=x_bar, eps_xbar_sq=eps_xbar_sq, eps_sq_given_mu=eps_sq_given_mu,
                 signal=signal, eps_s_sq=eps_s_sq, snr=signal_to_noise(signal, eps_s_sq))
 
 
@@ -147,24 +147,24 @@ def fit_gene(counts, log_N, sum_N, grid, method):
     if method == "MARG":
         # The averages over the grid, with the posterior variances of every grid point.
         x = np.zeros(C); eps_sq = np.zeros(C); x_m = np.zeros(C); sigma_sq = np.zeros(C)
-        x_bar_k = np.empty(num_bins); eps_mu_sq_k = np.empty(num_bins)
+        x_bar_k = np.empty(num_bins); eps_xbar_sq_k = np.empty(num_bins)
         per_bin = []
         for k, v in enumerate(grid):
             f = fractions_at(q_k[k], counts, N_g, v, log_N)
             est = estimates_at(counts, N_g, v, log_N, f)
             per_bin.append(est)
-            x_bar_k[k], eps_mu_sq_k[k] = est["x_bar"], est["eps_mu_sq"]
+            x_bar_k[k], eps_xbar_sq_k[k] = est["x_bar"], est["eps_xbar_sq"]
         x = sum(p * e["x"] for p, e in zip(p_k, per_bin))
         eps_sq = sum(p * (e["eps_sq"] + (e["x"] - x) ** 2) for p, e in zip(p_k, per_bin))
         x_m = sum(p * e["x_m"] for p, e in zip(p_k, per_bin))
         sigma_sq = sum(p * (e["sigma_sq"] + (e["x_m"] - x_m) ** 2) for p, e in zip(p_k, per_bin))
         x_bar = (p_k * x_bar_k).sum()
-        eps_mu_sq = (p_k * (eps_mu_sq_k + (x_bar_k - x_bar) ** 2)).sum()
+        eps_xbar_sq = (p_k * (eps_xbar_sq_k + (x_bar_k - x_bar) ** 2)).sum()
         v_report = (p_k * grid).sum()
         # The signal and its variance are averaged over the grid like x and eps_sq.
         signal = sum(p * e["signal"] for p, e in zip(p_k, per_bin))
         eps_s_sq = sum(p * (e["eps_s_sq"] + (e["signal"] - signal) ** 2) for p, e in zip(p_k, per_bin))
-        return dict(x=x, eps_sq=eps_sq, x_m=x_m, sigma_sq=sigma_sq, x_bar=x_bar, eps_mu_sq=eps_mu_sq,
+        return dict(x=x, eps_sq=eps_sq, x_m=x_m, sigma_sq=sigma_sq, x_bar=x_bar, eps_xbar_sq=eps_xbar_sq,
                     snr=signal_to_noise(signal, eps_s_sq), v=v_report, p=p_k, q_k=q_k, log_lik_k=log_lik_k)
     if method == "MLE":
         k = int(np.argmax(log_lik_k))
@@ -195,13 +195,13 @@ def check_identities(counts, log_N, sum_N, grid, report):
     report("x_bar* - (log N_g - q)", abs(est["x_bar"] - (np.log(N_g) - q)), 1e-12)
     # The condition for the optimum: x*_c - x_bar* = v (n_c - N_g f*_c).
     report("optimum condition residual", np.abs((est["x"] - est["x_bar"]) - v * (counts - N_g * f)).max(), 1e-9)
-    # The closed-form covariance K, posterior variances epsilon_c^2 and variance of the mean epsilon_mu^2 against the inverse of M; the tolerance allows for the conditioning of a C x C inverse.
+    # The closed-form covariance K, posterior variances epsilon_c^2 and variance of the mean epsilon_xbar^2 against the inverse of M; the tolerance allows for the conditioning of a C x C inverse.
     cov = np.linalg.inv(precision_matrix(N_g, v, f))
     eps_sq_given_mu = est["eps_sq_given_mu"]
     cov_closed = np.diag(eps_sq_given_mu) + np.outer(eps_sq_given_mu, eps_sq_given_mu) / (C * (v - eps_sq_given_mu.mean()))
     report("covariance vs inv(M), max abs", np.abs(cov - cov_closed).max(), 1e-8 * np.abs(cov).max())
     report("posterior variance vs diag inv(M), rel", (np.abs(np.diag(cov) - est["eps_sq"]) / np.diag(cov)).max(), 1e-8)
-    report("variance of mean vs mean of inv(M), rel", abs(cov.sum() / C ** 2 - est["eps_mu_sq"]) / est["eps_mu_sq"], 1e-8)
+    report("variance of mean vs mean of inv(M), rel", abs(cov.sum() / C ** 2 - est["eps_xbar_sq"]) / est["eps_xbar_sq"], 1e-8)
     # epsilon_s_c^2, the variance of the signal s_c = x_c - x_bar: the diagonal of the covariance matrix with the mean over the cells projected out.
     centring = np.eye(C) - 1.0 / C
     signal_cov = centring @ cov @ centring
@@ -302,7 +302,7 @@ def main():
         "ltqs_measurement_approx": ("x_m", "value"),
         "ltqs_measurement_approx_error_bars": ("sigma_sq", "sqrt"),
         "gene_means": ("x_bar", "value"),
-        "gene_means_error_bars": ("eps_mu_sq", "sqrt"),
+        "gene_means_error_bars": ("eps_xbar_sq", "sqrt"),
         "gene_variances": ("v", "value"),
         "gene_signal_to_noise": ("snr", "value"),
         "gene_variances_likelihood": ("p", "value"),

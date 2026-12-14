@@ -25,7 +25,7 @@ struct RowComputation
     std::vector<double> measured_ltq_c;          // x^m_c, the measured LTQ: the mean of the Gaussian approximation of the likelihood.
     std::vector<double> measured_ltq_error_sq_c; // sigma_c^2 = 1 / (N_g f*_c), the measurement variance of x^m_c.
     double mean_ltq;                             // x_bar*, the mean of x*_c over the cells (MARG: averaged over the grid).
-    double mean_ltq_error_sq;                    // epsilon_mu^2, the posterior variance of the mean LTQ (MARG: averaged, plus the spread over the grid).
+    double mean_ltq_error_sq;                    // epsilon_xbar^2, the posterior variance of the mean LTQ (MARG: averaged, plus the spread over the grid).
     double gene_variance;                        // v*, the variance of the prior over the LTQs of the cells.
     double signal_to_noise;                      // SNR, the root mean square over the cells of s*_c / epsilon_s_c, with the signal s*_c = x*_c - x_bar* and epsilon_s_c^2 the posterior variance of s_c = x_c - x_bar (MARG: both averaged over the grid, the variance with the spread).
     std::vector<double> variance_likelihood_k;   // p_k, the posterior probability of v at every grid point v_k (SI Eq. 34).
@@ -41,7 +41,7 @@ struct GeneWorkspace
     std::vector<double> q_k;                     // q at every grid point (SI Eq. 22).
     std::vector<double> log_likelihood_k;        // log P(n|N; v_k), the log likelihood of the gene variance at every grid point.
     std::vector<double> mean_ltq_k;              // x_bar*(v_k) at every grid point.
-    std::vector<double> mean_ltq_error_sq_k;     // epsilon_mu^2(v_k) at every grid point.
+    std::vector<double> mean_ltq_error_sq_k;     // epsilon_xbar^2(v_k) at every grid point.
     std::vector<double> bin_ltq_c;               // x*_c at the current grid point; MARG only.
     std::vector<double> ltq_spread_c;            // The spread of x*_c(v_k) over the grid seen so far, in West's update; MARG only.
     std::vector<double> measured_ltq_spread_c;   // The same spread of x^m_c(v_k); MARG only.

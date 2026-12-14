@@ -27,7 +27,7 @@ enum class OutputField
     MeasuredLtq,        // x^m_c, the measured LTQs, with the prior divided out.
     MeasuredLtqError,   // sigma_c = 1/sqrt(N_g f*_c), the measurement error bars.
     MeanLtq,            // x_bar*, the mean LTQ of the gene (MARG: averaged over the grid).
-    MeanLtqError,       // epsilon_mu, the posterior error bar on the mean LTQ.
+    MeanLtqError,       // epsilon_xbar, the posterior error bar on the mean LTQ.
     GeneVariance,       // v*, the gene variance.
     SignalToNoise,      // SNR, the signal-to-noise of the gene: the root mean square over the cells of (x*_c - x_bar*) / epsilon_s_c.
     VarianceLikelihood  // p_k, the posterior probability of v at every grid point v_k (SI Eq. 34).
