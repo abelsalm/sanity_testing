@@ -49,6 +49,7 @@ struct CellSums
     double sum_ltq;                // sum_c x*_gc
     double sum_shrinkage;          // sum_c (w_gc - 1) / w_gc = sum_c n_g f*_gc v_g / (n_g f*_gc v_g + 1)
     double sum_inverse_curvature;  // sum_c 1 / w_gc
+    int num_cells;                 // C, the number of cells the sums run over
 };
 
 // x*_gc of every cell at one v_g, written to ltq_c, and the sums over cells of CellSums.
@@ -57,7 +58,7 @@ static CellSums compute_ltqs(const std::vector<double>& fractions_c, double log_
                              const std::vector<double>& log_cell_totals_c, double* ltq_c)
 {
     const int num_cells = static_cast<int>(fractions_c.size());
-    CellSums sums{0.0, 0.0, 0.0};
+    CellSums sums{0.0, 0.0, 0.0, num_cells};
     for (int c = 0; c < num_cells; ++c)
     {
         ltq_c[c] = std::log(fractions_c[c]) + log_gene_total - log_cell_totals_c[c]; // x*_gc
@@ -71,9 +72,9 @@ static CellSums compute_ltqs(const std::vector<double>& fractions_c, double log_
 }
 
 // sigma_mu^2 at one v_g: <v> / (C (1 - <v>/v_g)), written with the sums of CellSums.
-static inline double mean_ltq_error_sq_from_sums(const CellSums& sums, double gene_variance, int num_cells)
+static inline double mean_ltq_error_sq_from_sums(const CellSums& sums, double gene_variance)
 {
-    return gene_variance * sums.sum_inverse_curvature / (num_cells * sums.sum_shrinkage);
+    return gene_variance * sums.sum_inverse_curvature / (sums.num_cells * sums.sum_shrinkage);
 }
 
 // The estimates of one cell at one v_g besides x*_gc.
@@ -96,7 +97,7 @@ struct CellErrorBars
 // It is written below as v_g [(1 - rho_gc) + ((1 - <rho>) - (1 - rho_gc)(1 + rho_gc)) / (C <rho>)], which has
 // no cancellation when rho_gc is close to one.
 static inline CellErrorBars cell_error_bars(double expected_count, double ltq, double mean_ltq, double gene_variance,
-                                            const CellSums& sums, int num_cells)
+                                            const CellSums& sums)
 {
     const double scaled_expected_count = expected_count * gene_variance;                   // n_g f*_gc v_g
     const double renormalised_variance = gene_variance / (scaled_expected_count + 1.0);    // v_gc, the posterior variance with mu_g fixed
@@ -108,7 +109,7 @@ static inline CellErrorBars cell_error_bars(double expected_count, double ltq, d
     const double inverse_curvature = 1.0 / (scaled_expected_count + 1.0);  // 1 - rho_gc
     const double shrinkage = scaled_expected_count * inverse_curvature;    // rho_gc
     bars.signal_error_sq = gene_variance * (inverse_curvature
-        + (sums.sum_inverse_curvature / num_cells - inverse_curvature * (1.0 + shrinkage)) / sums.sum_shrinkage);
+        + (sums.sum_inverse_curvature / sums.num_cells - inverse_curvature * (1.0 + shrinkage)) / sums.sum_shrinkage);
     return bars;
 }
 
@@ -136,7 +137,7 @@ static BinSummary bin_log_likelihood(const std::vector<double>& umi_counts_c, co
     const int num_cells = static_cast<int>(umi_counts_c.size());
     const double total_times_variance = gene_total * bin_variance; // n_g v_b
     const double centre = log_gene_total - log_weighted_total;     // log(n_g) - q_g, the mean <x*> up to the Newton tolerance.
-    CellSums sums{0.0, 0.0, 0.0};
+    CellSums sums{0.0, 0.0, 0.0, num_cells};
     double sum_counts_times_ltq = 0.0;   // sum_c n_gc x*_gc, the data term of the log posterior
     double sum_fractions = 0.0;          // sum_c f*_gc, which is one up to the Newton tolerance
     double sum_centred_ltq_sq = 0.0;     // sum_c (x*_gc - centre)^2
@@ -157,7 +158,7 @@ static BinSummary bin_log_likelihood(const std::vector<double>& umi_counts_c, co
     }
     BinSummary summary;
     summary.mean_ltq = sums.sum_ltq / num_cells; // <x*>
-    summary.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, bin_variance, num_cells);
+    summary.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, bin_variance);
     const double mean_offset = summary.mean_ltq - centre; // <x*> - centre
     const double sum_ltq_deviation_sq = sum_centred_ltq_sq - num_cells * mean_offset * mean_offset; // sum_c (x*_gc - <x*>)^2
     // The log posterior at the optimum.
@@ -254,11 +255,11 @@ static void estimate_at_selected_bin(int selected_bin, const std::vector<double>
     reconstruct_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, gene_variance, num_cells, log_weighted_total, log_cell_totals_c.data());
     const CellSums sums = compute_ltqs(fractions_c, log_gene_total, gene_total * gene_variance, log_cell_totals_c, result.ltq_c.data());
     result.mean_ltq = sums.sum_ltq / num_cells; // mu_g = <x*>
-    result.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, gene_variance, num_cells); // sigma_mu^2
+    result.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, gene_variance); // sigma_mu^2
     double sum_squared_ratio = 0.0; // sum_c (s*_gc / epsilon_s,gc)^2, summed over the cells in order.
     for (int c = 0; c < num_cells; ++c)
     {
-        const CellErrorBars bars = cell_error_bars(gene_total * fractions_c[c], result.ltq_c[c], result.mean_ltq, gene_variance, sums, num_cells);
+        const CellErrorBars bars = cell_error_bars(gene_total * fractions_c[c], result.ltq_c[c], result.mean_ltq, gene_variance, sums);
         result.ltq_error_sq_c[c] = bars.ltq_error_sq;
         result.measured_ltq_c[c] = bars.measured_ltq;
         result.measured_ltq_error_sq_c[c] = bars.measured_ltq_error_sq;
@@ -316,7 +317,7 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
         const double bin_mean_ltq = sums.sum_ltq / num_cells; // mu_g(v_b)
         for (int c = 0; c < num_cells; ++c)
         {
-            const CellErrorBars bars = cell_error_bars(gene_total * fractions_c[c], bin_ltq_c[c], bin_mean_ltq, bin_variance, sums, num_cells);
+            const CellErrorBars bars = cell_error_bars(gene_total * fractions_c[c], bin_ltq_c[c], bin_mean_ltq, bin_variance, sums);
             const double deviation = bin_ltq_c[c] - ltq_c[c];
             ltq_c[c] += (weight / weight_so_far) * deviation;
             ltq_spread_c[c] += weight * deviation * (bin_ltq_c[c] - ltq_c[c]);
