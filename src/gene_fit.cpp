@@ -18,7 +18,8 @@
 //   mu, v             the mean and the variance of the Gaussian prior over the x_c; v is the gene variance
 //   *                 an estimate: x*_c is the maximum posterior LTQ, x_bar* its mean, v* the reported gene variance
 //   f_c               N_c e^(x_c) / N_g, the fraction of the counts of the gene expected in cell c; sum_c f*_c = 1
-//   q                 -bar(log(f*/N)), the constant that fixes all f*_c at one v
+//   q, q*             the constant that fixes all f_c(q) at one v, and its solution q* = -bar(log(f*/N)), at which
+//                     the f*_c = f_c(q*) sum to one; the variables named q hold q* once the fit has converged
 //   W                 the Lambert W function
 //   L(x|v)            the unnormalised log posterior of the LTQs at one v
 //   M, K              the precision matrix of the Gaussian approximation of the posterior, and its inverse
