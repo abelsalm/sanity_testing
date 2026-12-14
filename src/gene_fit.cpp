@@ -72,9 +72,9 @@ static CellSums compute_ltqs(const std::vector<double>& fractions_c, double log_
 }
 
 // sigma_mu^2 at one v_g: <v> / (C (1 - <v>/v_g)), written with the sums of CellSums.
-static inline double mean_ltq_error_sq_from_sums(const CellSums& sums, double gene_variance)
+static inline double mean_ltq_error_sq_from_sums(const CellSums& sums, double gene_variance, int num_cells)
 {
-    return gene_variance * sums.sum_inverse_curvature / (sums.num_cells * sums.sum_shrinkage);
+    return gene_variance * sums.sum_inverse_curvature / (num_cells * sums.sum_shrinkage);
 }
 
 // The estimates of one cell at one v_g besides x*_gc.
@@ -158,7 +158,7 @@ static BinSummary bin_log_likelihood(const std::vector<double>& umi_counts_c, co
     }
     BinSummary summary;
     summary.mean_ltq = sums.sum_ltq / num_cells; // <x*>
-    summary.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, bin_variance);
+    summary.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, bin_variance, num_cells);
     const double mean_offset = summary.mean_ltq - centre; // <x*> - centre
     const double sum_ltq_deviation_sq = sum_centred_ltq_sq - num_cells * mean_offset * mean_offset; // sum_c (x*_gc - <x*>)^2
     // The log posterior at the optimum.
@@ -255,7 +255,7 @@ static void estimate_at_selected_bin(int selected_bin, const std::vector<double>
     reconstruct_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, gene_variance, num_cells, log_weighted_total, log_cell_totals_c.data());
     const CellSums sums = compute_ltqs(fractions_c, log_gene_total, gene_total * gene_variance, log_cell_totals_c, result.ltq_c.data());
     result.mean_ltq = sums.sum_ltq / num_cells; // mu_g = <x*>
-    result.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, gene_variance); // sigma_mu^2
+    result.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, gene_variance, num_cells); // sigma_mu^2
     double sum_squared_ratio = 0.0; // sum_c (s*_gc / epsilon_s,gc)^2, summed over the cells in order.
     for (int c = 0; c < num_cells; ++c)
     {
