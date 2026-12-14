@@ -58,8 +58,8 @@ The MTX file can be compressed with gzip (with `.gz` extension).
 * `-npy`: (optional flag, no value) Write the numerical output files as NumPy arrays (`.npy`; float32 matrices, float64 per-gene vectors) instead of text. Overrides `-gz`. See [Output formats](#output-formats-optional).
 * `--bonsai-output-mode`: (optional flag, no value) The preset for Bonsai: `-npy -v_m EAP --ltq-estimate measured`. See [Bonsai output mode](#bonsai-output-mode-optional).
 * `-v_m`: (optional, expert-user-only) Choose the method to estimate gene-variances $v_g$. In the MAP, EAP, MLE-options, one value for $v_g$ is fixed, and the corresponding gene expression estimates are returned, in the MARG-option, the gene expression estimates are obtained by marginalizing $v_g$. The options are:
-    * MAP (**default**): Use the maximum a posteriori estimate for $v_g$.
-    * EAP: expected value of $v_g$ over the posterior.
+    * EAP (**default**): Use the expected value of $v_g$ over the posterior (the point of the variance grid closest to it).
+    * MAP: Use the maximum a posteriori estimate for $v_g$.
     * MLE: maximum likelihood estimate for $v_g$.
     * MARG: (original method) The reported $v_g$ is the EAP estimate, but unlike the EAP option above, this value is not fixed when computing the gene expression estimates — instead, the gene expression estimates are obtained by marginalizing over the posterior of $v_g$.
 * `-vmin/-vmax`: (optional, expert-user-only) Minimal and maximal considered values of the variance in log transcription quotients (double, default: *v<sub>min</sub>=*`0.001` *v<sub>max</sub>=*`50`)
@@ -194,7 +194,7 @@ matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
     -npy, --npy_output                  Write the numerical output files as NumPy arrays (.npy; float32 matrices, float64 per-gene vectors) instead of text; overrides -gz
     --bonsai-output-mode                The preset for Bonsai: -npy -v_m EAP --ltq-estimate measured
     -ltq, --ltq-estimate                Which per-cell LTQ estimates are written: posterior (x* with posterior error bars, default), measured (x^m with measurement error bars; the default in Bonsai output mode) or both; -e 1 writes both kinds
-    -v_m, --v_method                    Option to specify the method for variance estimation (default: MAP, choice: MAP, EAP, MLE, MARG)
+    -v_m, --v_method                    Option to specify the method for variance estimation (default: EAP, choice: EAP, MAP, MLE, MARG)
     -vmin, --variance_min               Minimal value of variance in log transcription quotient (default: 0.001)
     -vmax, --variance_max               Maximal value of variance in log transcription quotient (default: 50)
     -nbin, --number_of_variance_bins    Number of bins for the variance in log transcription quotient  (default: 160)

@@ -13,8 +13,8 @@ enum class VarianceMethod
 {
     MARG = 0, // Average every estimate over the posterior of v.
     MLE = 1,  // Use the v that maximises the likelihood.
-    MAP = 2,  // Use the v that maximises the posterior under the scale prior 1/v (the default).
-    EAP = 3   // Use the grid point closest to the posterior mean of v.
+    MAP = 2,  // Use the v that maximises the posterior under the scale prior 1/v.
+    EAP = 3   // Use the grid point closest to the posterior mean of v (the default).
 };
 
 // The results of the fit of one gene: the log transcription quotients (LTQs) x_c of the gene in every cell.

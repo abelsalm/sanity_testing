@@ -8,6 +8,9 @@
   deviation over the grid. No other output file changes. The value rises for genes with few counts, by a factor
   of about sqrt(1 + 1/(n_g v_g)), and falls for genes in which a few cells have much more precise LTQs than the
   gene mean, because the error bar on their deviation cannot be smaller than that of the mean.
+- The default of `-v_m` is EAP instead of MAP: without the option, the gene variance is the point of the variance
+  grid closest to its expected value over the posterior, and every estimate is made there. This is the method
+  `--bonsai-output-mode` already used. Pass `-v_m MAP` for the previous default.
 - `Sanity_gene_correlation` and `Sanity_distance` read `gene_signal_to_noise.txt` and apply `-s2n` to it instead
   of computing a ratio from the posterior LTQs and their error bars. For `Sanity_distance` this replaces its own
   ratio (the sample variance of the deviations over the mean squared error bar), so both tools now select the
