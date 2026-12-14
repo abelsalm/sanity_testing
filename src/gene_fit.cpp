@@ -45,8 +45,10 @@
 //   1. One pass over the grid v_k. At each grid point fit_fractions solves for q and the fractions f*_c, from
 //      which the log likelihood log P(n|N; v_k), the mean LTQ x_bar*(v_k) and its variance epsilon_xbar^2(v_k)
 //      follow. Only q, the log likelihood, x_bar* and epsilon_xbar^2 are kept per grid point.
-//   2. Either one grid point is selected and the cell estimates are made there (MLE, MAP, EAP), or a second pass over
-//      the grid makes the cell estimates at every grid point and averages them with the weights p_k (MARG).
+//   2. Either one gene variance is selected and the cell estimates are made there, or a second pass over the grid
+//      makes the cell estimates at every grid point and averages them with the weights p_k (MARG). MLE and MAP
+//      select a grid point. EAP selects <v> = sum_k p_k v_k, which lies between two grid points, so q is solved
+//      once more at that variance.
 // Both branches make the cell estimates with the same functions: reconstruct_fractions (fit_frac.cpp), which gives
 // f*_c back from q, compute_ltqs, which turns f*_c into x*_c and the sums over cells that the error bars need,
 // and cell_error_bars, which gives the error bars, the measured LTQ and the noise on the signal of one cell.
@@ -222,7 +224,7 @@ static void normalise_posterior(const std::vector<double>& log_likelihood_k, dou
     }
 }
 
-// The grid point whose v_k is reported as v* by the MLE, MAP and EAP methods.
+// The grid point whose v_k is reported as v* by the MLE and MAP methods.
 static int select_variance_bin(VarianceMethod variance_method, const std::vector<double>& variance_likelihood_k,
                                const std::vector<double>& variance_grid_k, int max_likelihood_bin)
 {
@@ -248,41 +250,49 @@ static int select_variance_bin(VarianceMethod variance_method, const std::vector
             }
         }
     }
-    else if (variance_method == VarianceMethod::EAP)
-    {
-        // The grid point closest to the expected a posteriori value <v> = sum_k p_k v_k.
-        double posterior_mean_variance = 0.0;
-        for (int k = 0; k < num_bins; k++)
-        {
-            posterior_mean_variance += variance_likelihood_k[k] * variance_grid_k[k];
-        }
-        double min_distance = 1e+100;
-        for (int k = 0; k < num_bins; k++)
-        {
-            const double distance = std::fabs(variance_grid_k[k] - posterior_mean_variance);
-            if (distance < min_distance)
-            {
-                min_distance = distance;
-                selected_bin = k;
-            }
-        }
-    }
     else
     {
-        throw std::logic_error("select_variance_bin: the marginalising method does not select a grid point");
+        throw std::logic_error("select_variance_bin: only the MLE and MAP methods select a grid point");
     }
     return selected_bin;
 }
 
-// MLE, MAP and EAP: report v* = v_k, and every estimate at the selected grid point.
+// <v> = sum_k p_k v_k, the expected a posteriori gene variance: the v* of the EAP and MARG methods.
+static double posterior_mean_variance(const std::vector<double>& variance_likelihood_k, const std::vector<double>& variance_grid_k)
+{
+    const int num_bins = static_cast<int>(variance_grid_k.size());
+    double mean_variance = 0.0;
+    for (int k = 0; k < num_bins; ++k)
+    {
+        mean_variance += variance_grid_k[k] * variance_likelihood_k[k];
+    }
+    return mean_variance;
+}
+
+// The grid point whose v_k is closest to gene_variance. Its q is the starting guess for the fit at gene_variance.
+static int closest_variance_bin(const std::vector<double>& variance_grid_k, double gene_variance)
+{
+    const int num_bins = static_cast<int>(variance_grid_k.size());
+    int closest_bin = 0;
+    double min_distance = 1e+100;
+    for (int k = 0; k < num_bins; k++)
+    {
+        const double distance = std::fabs(variance_grid_k[k] - gene_variance);
+        if (distance < min_distance)
+        {
+            min_distance = distance;
+            closest_bin = k;
+        }
+    }
+    return closest_bin;
+}
+
+// MLE, MAP and EAP: report v* = gene_variance, and every estimate at that variance. q is q* at gene_variance.
 // Two passes over the cells: x*_c and the sums (compute_ltqs), then the error bars and x^m_c.
-static void estimate_at_selected_bin(int selected_bin, const std::vector<double>& umi_counts_c, double gene_total, double log_gene_total,
-                                     const std::vector<double>& variance_grid_k, const std::vector<double>& log_cell_totals_c,
-                                     GeneWorkspace& workspace, RowComputation& result)
+static void estimate_at_variance(double gene_variance, double q, const std::vector<double>& umi_counts_c, double gene_total, double log_gene_total,
+                                 const std::vector<double>& log_cell_totals_c, GeneWorkspace& workspace, RowComputation& result)
 {
     const int num_cells = static_cast<int>(umi_counts_c.size());
-    const double gene_variance = variance_grid_k[selected_bin];
-    const double q = workspace.q_k[selected_bin];
     const std::vector<double>& fractions_c = workspace.fractions_c;
     result.gene_variance = gene_variance;
     reconstruct_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, gene_variance, num_cells, q, log_cell_totals_c.data());
@@ -397,12 +407,7 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
     result.mean_ltq_error_sq = mean_ltq_error_sq;
 
     // The reported v* is the posterior mean of the variance, sum_k p_k v_k.
-    double gene_variance = 0.0;
-    for (int k = 0; k < num_bins; ++k)
-    {
-        gene_variance += variance_grid_k[k] * variance_likelihood_k[k];
-    }
-    result.gene_variance = gene_variance;
+    result.gene_variance = posterior_mean_variance(variance_likelihood_k, variance_grid_k);
 }
 
 RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c, double gene_total, const std::vector<double> &variance_grid_k,
@@ -446,16 +451,25 @@ RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c
     result.measured_ltq_error_sq_c.resize(num_cells);
     normalise_posterior(workspace.log_likelihood_k, max_log_likelihood, result.variance_likelihood_k);
 
-    // Stage 2: the reported estimates, either at one grid point or averaged over the grid.
+    // Stage 2: the reported estimates, either at one gene variance or averaged over the grid.
     if (variance_method == VarianceMethod::MARG)
     {
         marginalise_over_variance(umi_counts_c, gene_total, log_gene_total, variance_grid_k, log_cell_totals_c, workspace, result);
     }
+    else if (variance_method == VarianceMethod::EAP)
+    {
+        // v* = <v> = sum_k p_k v_k lies between two grid points, so q is solved once more, at v*, starting from q of
+        // the closest grid point.
+        const double gene_variance = posterior_mean_variance(result.variance_likelihood_k, variance_grid_k);
+        const int closest_bin = closest_variance_bin(variance_grid_k, gene_variance);
+        const double q = fit_fractions(workspace.fractions_c.data(), umi_counts_c, gene_total, gene_variance, num_cells, workspace.q_k[closest_bin], log_cell_totals_c.data(), sum_cell_totals, workspace.lambert_log_arg_base_c.data());
+        estimate_at_variance(gene_variance, q, umi_counts_c, gene_total, log_gene_total, log_cell_totals_c, workspace, result);
+    }
     else
     {
-        // The grid point used depends on the variance method: the maximum likelihood (MLE), the posterior maximum (MAP), or the point closest to the posterior mean of v (EAP).
+        // v* is a grid point: the maximum of the likelihood (MLE) or of the posterior (MAP). q was solved there in stage 1.
         const int selected_bin = select_variance_bin(variance_method, result.variance_likelihood_k, variance_grid_k, max_likelihood_bin);
-        estimate_at_selected_bin(selected_bin, umi_counts_c, gene_total, log_gene_total, variance_grid_k, log_cell_totals_c, workspace, result);
+        estimate_at_variance(variance_grid_k[selected_bin], workspace.q_k[selected_bin], umi_counts_c, gene_total, log_gene_total, log_cell_totals_c, workspace, result);
     }
     return result;
 }

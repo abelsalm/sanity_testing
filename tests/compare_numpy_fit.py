@@ -9,8 +9,8 @@ epsilon_c|mu^2 the posterior variance of x_c with the prior mean fixed, x^m_c an
 variance, s_c = x_c - x_bar the signal and epsilon_s_c^2 its posterior variance, v_k and p_k the grid and its posterior.
 
 For every gene of a small count matrix this script solves q at every grid point by bisection (with its own Lambert W
-iteration), computes the log likelihood log P(n|N; v) with the actual mean x_bar*, the estimates at the selected grid
-point (the posterior LTQs, their variances, the mean LTQ and its variance, the measured LTQs and their variances) and
+iteration), computes the log likelihood log P(n|N; v) with the actual mean x_bar*, the estimates at the selected gene
+variance (the posterior LTQs, their variances, the mean LTQ and its variance, the measured LTQs and their variances) and
 the MARG averages over the grid, and compares them with the -e 1 -npy output of the Sanity binary for all four variance
 methods. It also checks the identities the fit relies on: sum_c f*_c = 1, x_bar* = log(N_g) - q, the closed-form
 posterior variances against the diagonal of the numerically inverted precision matrix M, the closed-form covariance and
@@ -171,7 +171,12 @@ def fit_gene(counts, log_N, sum_N, grid, method):
     elif method == "MAP":
         k = int(np.argmax(p_k / grid))
     elif method == "EAP":
-        k = int(np.argmin(np.abs(grid - (p_k * grid).sum())))
+        # v* = <v> = sum_k p_k v_k lies between two grid points, so q is solved once more, at v*.
+        v = (p_k * grid).sum()
+        f = fractions_at(solve_q(counts, N_g, v, log_N, sum_N), counts, N_g, v, log_N)
+        est = estimates_at(counts, N_g, v, log_N, f)
+        est.update(v=v, p=p_k, q_k=q_k, log_lik_k=log_lik_k, f=f)
+        return est
     else:
         raise ValueError(method)
     v = grid[k]

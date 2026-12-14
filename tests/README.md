@@ -63,7 +63,7 @@ its temporary files.
 Run `python3 compare_numpy_fit.py` after compiling. It is an independent NumPy
 implementation of the formulas Sanity's fit implements: q_g is solved by
 bisection with its own Lambert W iteration, then come the log likelihood L(v),
-the estimates at the selected grid point (the posterior LTQs and their
+the estimates at the selected gene variance (the posterior LTQs and their
 variances, the gene mean and its variance, the measurement LTQs and their
 variances) and the MARG averages over the grid. The script compares the
 `-e 1 -npy` output of all four `-v_m` methods with these, on a synthetic

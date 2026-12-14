@@ -58,7 +58,7 @@ The MTX file can be compressed with gzip (with `.gz` extension).
 * `-npy`: (optional flag, no value) Write the numerical output files as NumPy arrays (`.npy`; float32 matrices, float64 per-gene vectors) instead of text. Overrides `-gz`. See [Output formats](#output-formats-optional).
 * `--bonsai-output-mode`: (optional flag, no value) The preset for Bonsai: `-npy -v_m EAP --ltq-estimate measured`. See [Bonsai output mode](#bonsai-output-mode-optional).
 * `-v_m`: (optional, expert-user-only) Choose the method to estimate gene-variances $v_g$. In the MAP, EAP, MLE-options, one value for $v_g$ is fixed, and the corresponding gene expression estimates are returned, in the MARG-option, the gene expression estimates are obtained by marginalizing $v_g$. The options are:
-    * EAP (**default**): Use the expected value of $v_g$ over the posterior (the point of the variance grid closest to it).
+    * EAP (**default**): Use the expected value of $v_g$ over the posterior.
     * MAP: Use the maximum a posteriori estimate for $v_g$.
     * MLE: maximum likelihood estimate for $v_g$.
     * MARG: (original method) The reported $v_g$ is the EAP estimate, but unlike the EAP option above, this value is not fixed when computing the gene expression estimates — instead, the gene expression estimates are obtained by marginalizing over the posterior of $v_g$.
@@ -68,14 +68,16 @@ The MTX file can be compressed with gzip (with `.gz` extension).
 ### How the fit works
 
 For every gene, Sanity fits the optimal cell fractions *f\*<sub>gc</sub>* and the log marginal likelihood *L(v<sub>g</sub>)*
-at every point of the variance grid, keeping only four numbers per grid point. For MAP, MLE and EAP one grid point is
-then selected and all cell estimates are made there, in two passes over the cells and without per-cell scratch arrays:
+at every point of the variance grid, keeping only four numbers per grid point. For MAP, MLE and EAP one value of
+*v<sub>g</sub>* is then selected and all cell estimates are made there, in two passes over the cells and without
+per-cell scratch arrays. MAP and MLE select a grid point; EAP selects the posterior mean of *v<sub>g</sub>* over the
+grid, which lies between two grid points, and fits the cell fractions once more at that value. The estimates are:
 the posterior LTQs *x\*<sub>gc</sub> = log(f\*<sub>gc</sub>) + log(n<sub>g</sub>) − log(N<sub>c</sub>)*, their posterior
 error bars *&epsilon;<sub>gc</sub>* (the diagonal of the posterior covariance of the Laplace approximation, which includes
 the uncertainty on the gene mean), the mean LTQ *&mu;<sub>g</sub> = &lang;x\*&rang;* with its error bar, and the
 measurement LTQs *x<sup>m</sup><sub>gc</sub>* (the posterior with the prior divided out) with error bars
 *1/sqrt(n<sub>g</sub> f\*<sub>gc</sub>)*. MARG makes the same estimates at every grid point and averages them over the
-posterior of *v<sub>g</sub>*, bin by bin. The selected *v<sub>g</sub>* is the same as in version 2.0. Zero-count cells get the same posterior error bar as every other cell; the earlier asymmetric
+posterior of *v<sub>g</sub>*, bin by bin. For MAP, MLE and MARG the reported *v<sub>g</sub>* is the same as in version 2.0. Zero-count cells get the same posterior error bar as every other cell; the earlier asymmetric
 zero-count error bar is gone. Runs with different `-n` give bit-identical results.
 
 Text output uses fixed six-decimal formatting. Each inference worker formats
