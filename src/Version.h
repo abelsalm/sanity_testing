@@ -4,6 +4,6 @@
 // Single source of truth for the version reported by Sanity, Sanity_distance and
 // Sanity_gene_correlation. The version also appears in Dockerfile and CHANGELOG.md,
 // which are not generated from this header and must be changed by hand each release.
-constexpr char SANITY_VERSION[] = "3.0.0";
+constexpr char SANITY_VERSION[] = "3.1.0";
 
 #endif

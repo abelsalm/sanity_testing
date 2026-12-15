@@ -79,7 +79,7 @@ void field_values(OutputField field, const RowComputation &result, std::vector<d
         values.push_back(result.signal_to_noise);
         break;
     case OutputField::VarianceLikelihood:
-        values = result.variance_likelihood_b;
+        values = result.variance_likelihood_k;
         break;
     }
 }
@@ -175,7 +175,7 @@ void write_command_metadata(const SanityOptions &options, const std::string &dev
 }
 
 SanityOutput::SanityOutput(const SanityOptions &options, const std::vector<std::string> &gene_names_g,
-                           const std::vector<std::string> &cell_names_c, const std::vector<double> &variance_grid_b)
+                           const std::vector<std::string> &cell_names_c, const std::vector<double> &variance_grid_k)
     : out_folder_(options.out_folder)
 {
     const std::size_t num_cells = cell_names_c.size();
@@ -203,14 +203,14 @@ SanityOutput::SanityOutput(const SanityOptions &options, const std::vector<std::
     add_field(OutputField::GeneVariance, vector_format, suffix, 1);
     add_field(OutputField::SignalToNoise, vector_format, suffix, 1);
     if (options.extended_output)
-        add_field(OutputField::VarianceLikelihood, matrix_format, suffix, variance_grid_b.size());
+        add_field(OutputField::VarianceLikelihood, matrix_format, suffix, variance_grid_k.size());
     write_names(out_folder_ + "geneID.txt", gene_names_g);
     write_names(out_folder_ + "cellID.txt", cell_names_c);
     // The grid that the text likelihood table has as its header line.
     if (options.extended_output && options.npy_output)
     {
         npy::NpyStreamWriter grid(out_folder_ + "gene_variances_grid.npy", 1);
-        for (double variance : variance_grid_b)
+        for (double variance : variance_grid_k)
             grid.write_row(&variance, 1);
         grid.close();
     }
@@ -231,7 +231,7 @@ SanityOutput::SanityOutput(const SanityOptions &options, const std::vector<std::
         else if (file.field == OutputField::VarianceLikelihood)
         {
             header << "Variance" << std::fixed << std::setprecision(6);
-            for (double variance : variance_grid_b)
+            for (double variance : variance_grid_k)
                 header << "\t" << variance;
         }
         else

@@ -22,13 +22,15 @@
 #include "helpers/io/dense_row_reader.hpp"
 #include "logging.hpp"
 
+// The notation of the comments is listed at the top of gene_fit.cpp.
 // "SI" in the comments is the Supplementary Information of Breda, Zavolan & van Nimwegen, Nat. Biotechnol. 2021.
-// Index letters at the end of a name give what an array runs over: g = genes, c = cells, b = grid points of the gene variance v_g.
+// Index letters at the end of a name give what an array runs over: g = genes, c = cells, k = grid points of the gene variance v_g.
 //
 // Each GPU has a host thread of its own, which claims batches of genes from a shared queue, so a faster GPU fits more
-// of them. For each batch the thread reads the counts, fits the grid on the GPU, selects the grid point of each gene
-// on the CPU with the functions of gene_fit.cpp, makes the estimates at that point on the GPU, and prepares the output
-// rows. This thread writes the batches in gene order while the GPUs fit the next ones.
+// of them. For each batch the thread reads the counts, fits the grid on the GPU, selects the variance v*_g of each
+// gene on the CPU with the functions of gene_fit.cpp, makes the estimates at that variance on the GPU, and prepares
+// the output rows. For EAP, whose v*_g lies between two grid points, the GPU first solves q_g at that variance.
+// This thread writes the batches in gene order while the GPUs fit the next ones.
 
 namespace
 {
@@ -157,7 +159,7 @@ struct FitInput
     const CountIndex &counts;
     const std::vector<double> &log_cell_totals_c;
     double sum_cell_totals;
-    const std::vector<double> &variance_grid_b;
+    const std::vector<double> &variance_grid_k;
     const SanityOutput &output;
 };
 
@@ -178,7 +180,7 @@ void fit_batches_on_gpu(const FitInput &input, int device, int cpu_threads, Batc
     {
         const int num_cells = input.counts.num_cells;
         const int num_genes = input.counts.num_genes;
-        const int num_bins = static_cast<int>(input.variance_grid_b.size());
+        const int num_bins = static_cast<int>(input.variance_grid_k.size());
         const int genes_per_batch = input.options.gpu_genes_per_batch;
         const bool want_posterior_ltqs = input.output.writes(OutputField::Ltq);
         const bool want_measured_ltqs = input.output.writes(OutputField::MeasuredLtq);
@@ -187,7 +189,7 @@ void fit_batches_on_gpu(const FitInput &input, int device, int cpu_threads, Batc
         if (max_genes_per_fit < genes_per_batch)
             logging_debug("GPU " + std::to_string(device) + " has room for " + std::to_string(max_genes_per_fit)
                           + " genes at a time, so each batch is fitted in parts.");
-        sanity::gpu::BatchFitter fitter(device, input.log_cell_totals_c, input.sum_cell_totals, input.variance_grid_b,
+        sanity::gpu::BatchFitter fitter(device, input.log_cell_totals_c, input.sum_cell_totals, input.variance_grid_k,
                                         max_genes_per_fit, want_posterior_ltqs, want_measured_ltqs);
 
         // One reader per thread.
@@ -200,11 +202,12 @@ void fit_batches_on_gpu(const FitInput &input, int device, int cpu_threads, Batc
         std::vector<std::unique_ptr<sanity::DenseRowReader>> readers(reader_threads);
 
         std::vector<double> umi_counts_gc(static_cast<std::size_t>(max_genes_per_fit) * num_cells); // n_gc
-        std::vector<double> log_weighted_total_gb(static_cast<std::size_t>(max_genes_per_fit) * num_bins); // q_g(v_b)
-        std::vector<double> log_likelihood_gb(log_weighted_total_gb.size());                                // L(v_b)
-        std::vector<std::vector<double>> variance_likelihood_gb(max_genes_per_fit, std::vector<double>(num_bins)); // P(v_b | n_g)
-        std::vector<int> selected_bin_g(max_genes_per_fit);
-        std::vector<double> selected_log_weighted_total_g(max_genes_per_fit);
+        std::vector<double> q_gk(static_cast<std::size_t>(max_genes_per_fit) * num_bins); // q_g at every grid point v_k
+        std::vector<double> log_likelihood_gk(q_gk.size());                                // log P(n_g|N; v_k)
+        std::vector<std::vector<double>> variance_likelihood_gk(max_genes_per_fit, std::vector<double>(num_bins)); // p_gk
+        std::vector<double> gene_variance_g(max_genes_per_fit); // v*_g
+        std::vector<double> selected_q_g(max_genes_per_fit);    // q*_g at v*_g; for EAP first the start of the search for it
+        const bool fits_between_grid_points = input.options.variance_method == VarianceMethod::EAP;
         std::vector<double> mean_ltq_g, mean_ltq_error_sq_g, signal_to_noise_g;
         std::vector<RowComputation> chunk_results(kGenesPerOutputChunk);
 
@@ -232,31 +235,45 @@ void fit_batches_on_gpu(const FitInput &input, int device, int cpu_threads, Batc
                 // Stage 1 of get_gene_expression_level.
                 start = Clock::now();
                 fitter.fit_variance_grid(umi_counts_gc.data(), input.counts.gene_totals_g.data() + part_first_gene,
-                                         part_num_genes, log_weighted_total_gb.data(), log_likelihood_gb.data());
+                                         part_num_genes, q_gk.data(), log_likelihood_gk.data());
                 times.fitting += seconds_since(start);
 
-                // Stage 2 for MLE, MAP and EAP: the posterior over the grid and the grid point the method selects, then
-                // the estimates at that point.
+                // Stage 2 for MLE, MAP and EAP: the posterior over the grid and the variance v*_g the method selects, then
+                // the estimates at that variance.
                 start = Clock::now();
                 parallel_for(cpu_threads, part_num_genes, [&](int g) {
-                    const double *log_likelihood_b = log_likelihood_gb.data() + static_cast<std::size_t>(g) * num_bins;
+                    const double *log_likelihood_k = log_likelihood_gk.data() + static_cast<std::size_t>(g) * num_bins;
                     double max_log_likelihood = -1e+100; // As in get_gene_expression_level.
                     int max_likelihood_bin = 0;
-                    for (int b = 0; b < num_bins; ++b)
+                    for (int k = 0; k < num_bins; ++k)
                     {
-                        if (log_likelihood_b[b] > max_log_likelihood)
+                        if (log_likelihood_k[k] > max_log_likelihood)
                         {
-                            max_log_likelihood = log_likelihood_b[b];
-                            max_likelihood_bin = b;
+                            max_log_likelihood = log_likelihood_k[k];
+                            max_likelihood_bin = k;
                         }
                     }
-                    normalise_posterior(std::vector<double>(log_likelihood_b, log_likelihood_b + num_bins), max_log_likelihood,
-                                        variance_likelihood_gb[g]);
-                    selected_bin_g[g] = select_variance_bin(input.options.variance_method, variance_likelihood_gb[g],
-                                                            input.variance_grid_b, max_likelihood_bin);
-                    selected_log_weighted_total_g[g] = log_weighted_total_gb[static_cast<std::size_t>(g) * num_bins + selected_bin_g[g]];
+                    normalise_posterior(std::vector<double>(log_likelihood_k, log_likelihood_k + num_bins), max_log_likelihood,
+                                        variance_likelihood_gk[g]);
+                    // MLE and MAP report a grid point, where q_g is known. EAP reports <v_g> = sum_k p_gk v_k, where
+                    // q_g is solved below, starting from q_g at the closest grid point.
+                    int bin = 0;
+                    if (fits_between_grid_points)
+                    {
+                        gene_variance_g[g] = posterior_mean_variance(variance_likelihood_gk[g], input.variance_grid_k);
+                        bin = closest_variance_bin(input.variance_grid_k, gene_variance_g[g]);
+                    }
+                    else
+                    {
+                        bin = select_variance_bin(input.options.variance_method, variance_likelihood_gk[g],
+                                                  input.variance_grid_k, max_likelihood_bin);
+                        gene_variance_g[g] = input.variance_grid_k[bin];
+                    }
+                    selected_q_g[g] = q_gk[static_cast<std::size_t>(g) * num_bins + bin];
                 });
-                fitter.estimate_at_selected_variance(selected_bin_g, selected_log_weighted_total_g, mean_ltq_g,
+                if (fits_between_grid_points)
+                    fitter.fit_at_gene_variance(gene_variance_g, selected_q_g, selected_q_g);
+                fitter.estimate_at_selected_variance(gene_variance_g, selected_q_g, mean_ltq_g,
                                                      mean_ltq_error_sq_g, signal_to_noise_g);
                 times.estimating += seconds_since(start);
 
@@ -270,9 +287,9 @@ void fit_batches_on_gpu(const FitInput &input, int device, int cpu_threads, Batc
                         RowComputation &result = chunk_results[row];
                         result.mean_ltq = mean_ltq_g[g];
                         result.mean_ltq_error_sq = mean_ltq_error_sq_g[g];
-                        result.gene_variance = input.variance_grid_b[selected_bin_g[g]];
+                        result.gene_variance = gene_variance_g[g];
                         result.signal_to_noise = signal_to_noise_g[g];
-                        result.variance_likelihood_b = variance_likelihood_gb[g];
+                        result.variance_likelihood_k = variance_likelihood_gk[g];
                         rows[part_first_gene - batch_first_gene + g] =
                             input.output.prepare_row(result, input.counts.gene_names_g[part_first_gene + g]);
                     });
@@ -397,7 +414,7 @@ bool plan_devices(const SanityOptions &options, DevicePlan &plan)
 
 void fit_on_gpus(const SanityOptions &options, const DevicePlan &plan, const CountIndex &counts,
                  const std::vector<double> &log_cell_totals_c, double sum_cell_totals,
-                 const std::vector<double> &variance_grid_b, SanityOutput &output)
+                 const std::vector<double> &variance_grid_k, SanityOutput &output)
 {
     const int num_gpus = static_cast<int>(plan.gpus.size());
     const int num_genes = counts.num_genes;
@@ -408,7 +425,7 @@ void fit_on_gpus(const SanityOptions &options, const DevicePlan &plan, const Cou
     // Each GPU can have one batch being fitted and one waiting to be written.
     BatchQueue queue(num_batches, 2 * num_gpus);
     std::vector<GpuTimes> times(num_gpus);
-    const FitInput input{options, counts, log_cell_totals_c, sum_cell_totals, variance_grid_b, output};
+    const FitInput input{options, counts, log_cell_totals_c, sum_cell_totals, variance_grid_k, output};
 
     logging_debug("Starting the fitting of gene expression levels on " + std::to_string(num_gpus)
                   + (num_gpus == 1 ? " GPU" : " GPUs") + ", in batches of " + std::to_string(genes_per_batch)
@@ -458,7 +475,7 @@ void fit_on_gpus(const SanityOptions &options, const DevicePlan &plan, const Cou
         std::ostringstream summary;
         summary << std::fixed << std::setprecision(1) << "GPU " << plan.gpus[i] << ": " << times[i].batches
                 << " batches; reading counts " << times[i].reading << " s, fitting the grid " << times[i].fitting
-                << " s, estimates at the selected grid points " << times[i].estimating << " s, preparing output "
+                << " s, estimates at the selected variances " << times[i].estimating << " s, preparing output "
                 << times[i].preparing << " s";
         logging_debug(summary.str());
     }

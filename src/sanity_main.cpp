@@ -65,17 +65,17 @@ int main(int argc, char **argv)
     // get_gene_expression_level. The grid is equally spaced in log(v_g), as in 
     // SI Section S1.1.4.
     double log_variance_step = std::log(options.variance_max / options.variance_min) / ((double)num_bins - 1);
-    std::vector<double> variance_grid_b(num_bins); // v_b, the candidate values of v_g.
-    for (int b = 0; b < num_bins; ++b)
-        variance_grid_b[b] = options.variance_min * std::exp(log_variance_step * b);
+    std::vector<double> variance_grid_k(num_bins); // v_k, the candidate values of the gene variance v_g.
+    for (int k = 0; k < num_bins; ++k)
+        variance_grid_k[k] = options.variance_min * std::exp(log_variance_step * k);
 
     write_command_metadata(options, device_plan.description, argc, argv);
     // Open every output file and write its header and the gene, cell and variance-grid identifiers.
-    SanityOutput output(options, counts.gene_names_g, counts.cell_names_c, variance_grid_b);
+    SanityOutput output(options, counts.gene_names_g, counts.cell_names_c, variance_grid_k);
 
     if (!device_plan.gpus.empty())
     {
-        fit_on_gpus(options, device_plan, counts, log_cell_totals_c, sum_cell_totals, variance_grid_b, output);
+        fit_on_gpus(options, device_plan, counts, log_cell_totals_c, sum_cell_totals, variance_grid_k, output);
         output.close();
         logging_debug("Finished fitting all genes");
         return 0;
@@ -104,7 +104,7 @@ int main(int argc, char **argv)
                     umi_counts_c.resize(num_cells);
                 }
                 thread_reader->read_into(g, umi_counts_c.data());
-                const RowComputation result = get_gene_expression_level(umi_counts_c, counts.gene_totals_g[g], variance_grid_b,
+                const RowComputation result = get_gene_expression_level(umi_counts_c, counts.gene_totals_g[g], variance_grid_k,
                                                                          options.variance_method, log_cell_totals_c, sum_cell_totals, workspace);
                 prepared = output.prepare_row(result, counts.gene_names_g[g]);
             }

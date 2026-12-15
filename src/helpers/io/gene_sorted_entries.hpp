@@ -42,7 +42,7 @@ public:
     // `settings.scratch_folder`.
     //   blocks_g: for every kept gene its MTX row (row_index) and its number of entries (nnz), as counted in the
     //             first scan. Its offsets are set to where the gene's entries start in the temporary file.
-    //   cell_totals_c, gene_totals_g: N_c and n_g, summed over the entries in the order of the temporary file.
+    //   cell_totals_c, gene_totals_g: N_c and N_g, summed over the entries in the order of the temporary file.
     //             They are thus the totals that the same input gives when it is sorted by gene beforehand.
     // Throws std::runtime_error if the input is malformed or the temporary file cannot be written.
     GeneSortedEntries(const std::string &in_file, long long first_entry_offset, int num_input_rows, int num_cells,

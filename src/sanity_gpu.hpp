@@ -22,10 +22,10 @@ struct DevicePlan
 bool plan_devices(const SanityOptions &options, DevicePlan &plan);
 
 // Fits every gene on the GPUs of `plan` and writes the rows through `output` in gene order, as the CPU loop in
-// sanity_main.cpp does. log_cell_totals_c = log(N_c), sum_cell_totals = sum_c N_c and variance_grid_b = v_b are those
+// sanity_main.cpp does. log_cell_totals_c = log(N_c), sum_cell_totals = sum_c N_c and variance_grid_k = v_k are those
 // of sanity_main.cpp.
 void fit_on_gpus(const SanityOptions &options, const DevicePlan &plan, const CountIndex &counts,
                  const std::vector<double> &log_cell_totals_c, double sum_cell_totals,
-                 const std::vector<double> &variance_grid_b, SanityOutput &output);
+                 const std::vector<double> &variance_grid_k, SanityOutput &output);
 
 #endif

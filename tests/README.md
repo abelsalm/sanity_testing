@@ -50,6 +50,17 @@ the temporary file with the sorted entries, the offsets into it and the totals,
 for chunks of one entry, chunks that end inside a gene and the default chunk. It compiles a small test driver using `CXX` (default `g++`),
 requires NumPy and removes its temporary files automatically.
 
+## Invalid input
+
+After compiling, run `python3 compare_invalid_input.py`. It gives Sanity MTX and
+TSV files that are invalid (banner, dimensions, indices, counts, number of
+entries, number of fields) or cut off, as plain text and as gzip and with 1 and
+4 threads, and checks that Sanity stops with exit status 1 and a message that
+names the file, the line and what is wrong. It also checks that unusual valid
+files (banner in another case, CRLF, plus signs, spaces around TSV fields, no
+final newline) give the same output as the plain file. It requires NumPy and
+removes its temporary files.
+
 ## Per-gene input rows
 
 Run `python3 compare_rows.py` to check exact counts for integer/fractional MTX,
@@ -65,21 +76,24 @@ its temporary files.
 Run `python3 compare_numpy_fit.py` after compiling. It is an independent NumPy
 implementation of the formulas Sanity's fit implements: q_g is solved by
 bisection with its own Lambert W iteration, then come the log likelihood L(v),
-the estimates at the selected grid point (the posterior LTQs and their
+the estimates at the selected gene variance (the posterior LTQs and their
 variances, the gene mean and its variance, the measurement LTQs and their
 variances) and the MARG averages over the grid. The script compares the
 `-e 1 -npy` output of all four `-v_m` methods with these, on a synthetic
 24 x 60 matrix or on a TSV given with `--counts`, and checks the identities
 the fit relies on (`sum_c f*_c = 1`, `<x*> = log(n_g) - q_g`, the closed-form
 covariance, posterior variances and variance of the gene mean against the
-numerically inverted precision matrix of the posterior, and the constant
+numerically inverted precision matrix of the posterior, the variance of the
+deviation from the gene mean (the noise of the signal-to-noise) against the same
+inverse with the mean projected out, and the constant
 offset between L(v) and the previous likelihood). It exits with 1 if any check fails.
 
 ## GPU
 
 On a machine where Sanity can use a GPU, run `python3 compare_gpu.py`.
 It runs Sanity with `--device cpu` and with `--device gpu` for MAP, MLE and EAP, on `count_table.tsv` and on the small matrix of `compare_inference.py` (as TSV, as MTX sorted by gene and as MTX sorted by cell, and with a custom variance grid), with `-e 1 -npy`, `-e 1`, `-e 1 -gz` and Bonsai output mode, and compares every output file.
-The identifier files must be identical, and so must the gene variances, since a different value means that the GPU selected a different grid point for that gene.
+The identifier files must be identical, and so must the gene variances of MAP and MLE, since a different value means that the GPU selected a different grid point for that gene.
+The gene variance of EAP is the posterior mean over the grid, not a grid point, so it is compared like the other numbers.
 Every other number must agree within a relative or an absolute tolerance of `1e-6` (`--rtol`, `--atol`), and text output may also differ by one in its sixth decimal.
 The script prints the largest differences for each file and exits with 1 if any are beyond the tolerance.
 Without a usable GPU it exits with 77 (skipped).
@@ -100,7 +114,8 @@ Extended text, NPY arrays, Bonsai-mode arrays and identifier order must match
 exactly.
 Both executables run on the CPU, with an empty `CUDA_VISIBLE_DEVICES`, so the comparison stays exact on a machine with a GPU. Command metadata is excluded because the executable paths differ.
 A reference older than 3.0 writes other file names, so the comparison only
-works between 3.0 builds.
+works from 3.0 on. The signal-to-noise changed in 3.1, so against a 3.0.0
+reference the comparison stops at `gene_signal_to_noise`.
 Inputs and outputs are generated in a temporary directory and removed.
 
 The inference comparison also covers cached fitting constants, including
