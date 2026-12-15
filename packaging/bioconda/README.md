@@ -1,9 +1,9 @@
-# Bioconda recipe (draft)
+# Bioconda recipe
 
 `meta.yaml` and `build.sh` are the recipe for the `sanity` package on [Bioconda](https://bioconda.github.io).
 The recipe that Bioconda builds is the copy in `recipes/sanity/` of
-[bioconda/bioconda-recipes](https://github.com/bioconda/bioconda-recipes); this folder is where it is drafted and tested.
-It needs a release of Sanity that has the Makefile of this branch (`CXX`, `CXXFLAGS`, `make install`) and the GPU fit: 3.2.0.
+[bioconda/bioconda-recipes](https://github.com/bioconda/bioconda-recipes); this folder is where it is kept and tested.
+The first release it can package is 3.2.0, which has the GPU fit and a Makefile that takes `CXX` and `CXXFLAGS` and has `make install`.
 
 ## What the package is
 
@@ -18,9 +18,12 @@ It needs a release of Sanity that has the Makefile of this branch (`CXX`, `CXXFL
 
 1. Tag the release `v3.2.0`, then set the `sha256` of the release tarball in `meta.yaml`
    (`curl -L <url> | sha256sum`); `version` is 3.2.0 already.
-2. Everyone under `recipe-maintainers` agrees to be listed: Bioconda pings them on the pull request and on
-   every later update of the recipe.
-3. Build and test on macOS (see below); so far only linux-64 has been built.
+2. Build and test the package on Linux and on macOS (see below).
+3. Copy `meta.yaml` and `build.sh` to `recipes/sanity/` in a fork of bioconda-recipes and open the pull request.
+   Bioconda pings everyone under `recipe-maintainers` on it, and on every later update of the recipe.
+
+Once the package is on Bioconda, describe installing it in the main [README](../../README.md), which until then
+says "Soon on Bioconda".
 
 ## Building it locally
 
@@ -43,8 +46,8 @@ mkdir -p bin && ln -sf "$(command -v Sanity)" bin/Sanity
 cd tests && python3 compare.py
 ```
 
-On macOS, conda builds with clang and libc++, not with the GCC of Homebrew that the Makefile looks for by default.
-If the build fails there, send the whole output: the likely places are the flags that `build.sh` adds for macOS.
+On macOS, conda builds with clang and libc++, not with the GCC of Homebrew that the Makefile looks for by default;
+`build.sh` adds the flags this needs.
 
 ## Checking the recipe as Bioconda does
 

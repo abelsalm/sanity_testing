@@ -14,8 +14,8 @@ authors:
   - family-names: van Nimwegen
     given-names: Erik
     orcid: 'https://orcid.org/0000-0001-6338-1312'
-repository-code: 'https://github.com/jmbreda/Sanity'
-url: 'https://github.com/jmbreda/Sanity'
+repository-code: 'https://github.com/nimwegenLab/Sanity'
+url: 'https://github.com/nimwegenLab/Sanity'
 identifiers:
   - description: "The primary peer-reviewed publication associated with this software"
     type: doi

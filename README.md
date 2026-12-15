@@ -53,8 +53,8 @@ The first line of the MTX file must be the banner `%%MatrixMarket matrix coordin
   Fractional counts, gzip input, input that is not sorted by row, and counts or totals outside the exact integer range of double precision use the existing serial MTX reader. If an unsupported count is encountered during parallel indexing, the input scan restarts with that reader. The indexing log reports the reader, actual thread count and elapsed time. TSV input retains its existing reader.
   During inference, each worker reuses its count buffer. Plain MTX rows are read through a bounded buffer with direct numeric parsing; fractional counts are supported. TSV and gzip input use the same numeric conversion. The rows of an MTX file that was not sorted by row are read from the temporary file with its sorted entries.
 
-* `-e`: (optional) Write every output file (Boolean, `'true', 'false', '1'` or `'0'`, default: `false`). See [Output](#output).
-* `-ltq`/`--ltq-estimate`: (optional) Which per-cell LTQ estimates are written: `posterior` (default; *x\*<sub>gc</sub>* with the posterior error bars), `measured` (*x<sup>m</sup><sub>gc</sub>* with the measurement error bars, the default in Bonsai output mode) or `both`. With `-e 1` both kinds are always written. See [Output](#output).
+* `-e`: (optional) Write every output file (Boolean, `'true', 'false', '1'` or `'0'`, default: `false`). `-e 1` overrides `-ltq`/`--ltq-estimate` and the LTQ estimate of `--bonsai-output-mode`: both kinds are written. See [Output](#output).
+* `-ltq`/`--ltq-estimate`: (optional) Which per-cell LTQ estimates are written: `posterior` (default; *x\*<sub>gc</sub>* with the posterior error bars), `measured` (*x<sup>m</sup><sub>gc</sub>* with the measurement error bars, the default in Bonsai output mode) or `both`. With `-e 1` both kinds are always written, and recorded as `both`. See [Output](#output).
 * `-gz`: (optional flag, no value) Compress the numerical text output files with gzip (`.txt.gz`). Overridden by `-npy`. See [Output formats](#output-formats-optional).
 * `-npy`: (optional flag, no value) Write the numerical output files as NumPy arrays (`.npy`; float32 matrices, float64 per-gene vectors) instead of text. Overrides `-gz`. See [Output formats](#output-formats-optional).
 * `--bonsai-output-mode`: (optional flag, no value) The preset for Bonsai: `-npy -v_m EAP --ltq-estimate measured`. See [Bonsai output mode](#bonsai-output-mode-optional).
@@ -174,7 +174,8 @@ The folder then holds `ltqs_measurement_approx.npy` and `ltqs_measurement_approx
 `gene_signal_to_noise.npy` (float64, `(genes, 1)`),
 `geneID.txt`, `cellID.txt` and `sanity_command.txt`, which records `# Output mode: bonsai` and
 `# LTQ estimate: measured`. Bonsai reads the files by name and checks the two lines. Any other output option
-combines with the preset as usual (`-e 1` adds the posterior files and the likelihood table); an explicit `-v_m`
+combines with the preset as usual (`-e 1` adds the posterior files and the likelihood table, and the line then
+reads `# LTQ estimate: both`); an explicit `-v_m`
 other than `EAP` is an error, since Bonsai's gene variances are an inference choice, not an output choice.
 
 Arrays use NPY version 1.0, little-endian values and C order. Row order matches
@@ -184,7 +185,7 @@ matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
 
 ## GPU (optional)
 
-When Sanity is built with CUDA (see [Installation](#installation); the Bioconda package for Linux x86-64 is) and an NVIDIA GPU is available, the MAP, EAP and MLE fits run on the GPU.
+When Sanity is built with CUDA (see [Installation](#installation)) and an NVIDIA GPU is available, the MAP, EAP and MLE fits run on the GPU.
 They make the same estimates as on the CPU, which they match to rounding (see [Agreement with the CPU](#agreement-with-the-cpu)).
 MARG always runs on the CPU.
 
@@ -205,7 +206,7 @@ Under Slurm, the visible GPUs are those the job asked for, for example:
 ```
 
 The `-n` CPU threads are shared between the GPUs: they read the counts and prepare the output rows of each batch, while the main thread writes the batches in gene order.
-`auto` also uses GPUs whose double-precision arithmetic is slow, as on most consumer and workstation cards, since these can still be faster than the CPU: a Quadro RTX 6000, which runs it at 1/32 of its single-precision speed, fitted the Baron dataset (16,016 genes, 1,937 cells) in 42 s, against 64 s on 16 cores of the same machine.
+`auto` also uses GPUs whose double-precision arithmetic is slow, as on most consumer and workstation cards, since these can still be faster than the CPU.
 Use `--device cpu` where the CPU is faster.
 `sanity_command.txt` records what fitted the genes on its `# Device:` line.
 
@@ -236,7 +237,7 @@ The gene variance of EAP is an average over the grid, so it differs by rounding 
     -d, --destination                   Specify the destination path (default: pwd)
     -tmp, --temporary-folder            Folder for the temporary file that holds the sorted entries of an .mtx input file that is not sorted by row (gene); it takes up to 16 bytes per entry and is removed when Sanity ends (default: the destination path)
     -n, --n_threads                     Specify the number of threads to be used (default: 4)
-    -e, --extended_output               Option to print every output file (default: false, choice: false,0,true,1)
+    -e, --extended_output               Option to print every output file (default: false, choice: false,0,true,1); overrides --ltq-estimate and the LTQ estimate of --bonsai-output-mode
     -gz, --gzip_output                  Compress the numerical text output files with gzip (.gz); overridden by -npy
     -npy, --npy_output                  Write the numerical output files as NumPy arrays (.npy; float32 matrices, float64 per-gene vectors) instead of text; overrides -gz
     --bonsai-output-mode                The preset for Bonsai: -npy -v_m EAP --ltq-estimate measured
@@ -251,19 +252,9 @@ The gene variance of EAP is an average over the grid, so it differs by rounding 
 
 ## Installation
 
-### With conda (Bioconda)
+### With conda
 
-Sanity is packaged on [Bioconda](https://bioconda.github.io) for Linux (x86-64 and ARM) and macOS (Intel and Apple Silicon).
-The package has `Sanity`, `Sanity_distance` and `Sanity_gene_correlation`, and needs no compiler:
-```
-mamba create -n sanity -c conda-forge -c bioconda sanity
-mamba activate sanity
-Sanity --version
-```
-(`conda` works in place of `mamba`.)
-* The Linux x86-64 package has the GPU fit: it uses an NVIDIA GPU when one is visible and needs only the NVIDIA driver, with no CUDA installation. The other packages fit on the CPU.
-* The x86-64 packages need a CPU with AVX2 (x86-64-v3), which almost every x86-64 CPU made since 2015 has.
-* The packages are compiled for those generic CPUs. Building from source (below) optimises for the CPU of the machine that compiles, which may be faster.
+Soon on Bioconda: until then build from source.
 
 ### From source
 
@@ -272,7 +263,7 @@ standard library.
 
 * Clone the GitHub repository
 ```
-git clone https://github.com/jmbreda/Sanity.git
+git clone https://github.com/nimwegenLab/Sanity.git
 ```
 * Install OpenMP library
 	* On Linux  
@@ -311,7 +302,6 @@ Sanity/bin
 	* The GPU code is built for every major GPU architecture of the installed CUDA version (`CUDA_ARCH=all-major`), with code that the driver compiles for newer GPUs, so one binary runs on any NVIDIA GPU that this CUDA version supports. `make CUDA_ARCH=native` builds only for the GPUs of the machine, which compiles faster.
 	* The CUDA runtime is linked statically, so the binary needs only the NVIDIA driver to use a GPU, and runs on the CPU on machines without one.
 	* `make` optimises for the CPU of the machine that compiles (`-march=native`). For a binary that also runs on other CPUs, build with, for example, `make ARCH_FLAG=-march=x86-64-v3`.
-* Alternatively, pre-built binaries are published on the repository's [Releases](https://github.com/jmbreda/Sanity/releases) page.
 
 ## Sanity_distance
 Compute cell-cell distances from Sanity output files. Needs the text output of `--ltq-estimate both` or `-e 1`: `gene_signal_to_noise.txt` for the signal-to-noise cut-off, the posterior estimates for the Euclidean distance, the measurement estimates (the prior divided out, SI Eqs. 62 and 63) for the distance with error bars.
@@ -372,6 +362,9 @@ python3 sort_mtx_by_row.py -i input.mtx
 
 ## Tests
 A simple test comparing Sanity's output across the `-v_m` methods (MAP, EAP, MLE, MARG) on a small count matrix is available in the `tests` directory, together with an independent NumPy implementation of the fit's equations (`tests/compare_numpy_fit.py`) and a comparison of the GPU fit with the CPU fit (`tests/compare_gpu.py`). See [tests/README.md](tests/README.md) for details on running them.
+
+## Licence
+Sanity is licensed under the GNU General Public License, version 3 (see [LICENSE](LICENSE)).
 
 ## Help
 For any questions or assistance regarding Sanity, please post your question in the issues section.

@@ -7,8 +7,8 @@ LABEL version="3.2"
 LABEL software="Sanity"
 LABEL software.version="3.2"
 LABEL software.description="Sanity"
-LABEL software.website="https://github.com/jmbreda/Sanity"
-LABEL software.documentation="https://github.com/jmbreda/Sanity"
+LABEL software.website="https://github.com/nimwegenLab/Sanity"
+LABEL software.documentation="https://github.com/nimwegenLab/Sanity"
 LABEL software.license="GNU General Public License v3.0"
 LABEL software.tags="Genomics, Transcriptomics"
 LABEL maintainer="mikhail.pachkov@unibas.ch"
@@ -25,7 +25,7 @@ RUN apt-get update \
   && ln -fs /usr/share/zoneinfo/Europe/Berlin /etc/localtime \
   && dpkg-reconfigure --frontend noninteractive tzdata \
   && apt-get install --yes git make g++ libgomp1 zlib1g zlib1g-dev\
-  && git clone https://github.com/jmbreda/Sanity.git \
+  && git clone https://github.com/nimwegenLab/Sanity.git \
   && cd Sanity \
   && cd src \
   && make \

@@ -9,7 +9,7 @@
   `auto`, the default, uses the GPUs if any can be used and the CPU otherwise; `gpu` stops with an error instead of falling back to the CPU.
 - `--batch-genes` sets the number of genes fitted together on each GPU (default 256).
 - `sanity_command.txt` records what fitted the genes on a `# Device:` line.
-- A Bioconda recipe (`packaging/bioconda/`), for `conda install -c conda-forge -c bioconda sanity`; the README describes installing with it.
+- A Bioconda recipe (`packaging/bioconda/`), for `conda install -c conda-forge -c bioconda sanity` once Bioconda has accepted it.
 
 ### Changed
 - `make` builds `Sanity_distance` and `Sanity_gene_correlation` together with `Sanity`, and `make install` copies the three to `$(PREFIX)/bin` (default `/usr/local/bin`).
@@ -17,6 +17,8 @@
 - `make` builds the GPU code when `nvcc` is found, for every major GPU architecture (`CUDA_ARCH=all-major`), with the CUDA runtime linked statically; `make GPU=0` builds for the CPU only.
 
 ### Fixed
+- With `-e 1`, `sanity_command.txt` recorded the value of `--ltq-estimate` (`posterior` by default) although both
+  kinds of LTQ were written, so Bonsai refused the folder. It now records `# LTQ estimate: both`.
 - With zlib 1.3.2 or later, a gzip file whose last line has no final newline was refused as damaged or incomplete.
   The reader asked zlib for another line after the end of the file, which zlib 1.3.2 reports as an unexpected end
   of file. A file that was cut off is still refused.

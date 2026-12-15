@@ -292,6 +292,9 @@ ParseResult parse_options(int argc, char **argv, SanityOptions &options)
         return ParseResult::Error;
     if (!parse_ltq_estimate(ltq_estimate_str, options.ltq_estimate))
         return ParseResult::Error;
+    // -e 1 writes both kinds of LTQ whatever --ltq-estimate says, and sanity_command.txt records what was written.
+    if (options.extended_output)
+        options.ltq_estimate = LtqEstimate::Both;
     if (options.bonsai_output_mode && options.variance_method != VarianceMethod::EAP)
     {
         logging_debug("Bonsai output mode uses EAP; drop -v_m or pass -v_m EAP.");
@@ -322,7 +325,7 @@ void show_usage()
               << "\t-d,--destination\tSpecify the destination path (default: pwd)\n"
               << "\t-tmp,--temporary-folder\tFolder for the temporary file that holds the sorted entries of an .mtx input file that is not sorted by row (gene); it takes up to 16 bytes per entry and is removed when Sanity ends (default: the destination path)\n"
               << "\t-n,--n_threads\t\tSpecify the number of threads to be used (default: 4)\n"
-              << "\t-e,--extended_output\tOption to print every output file (default: false, choice: false,0,true,1)\n"
+              << "\t-e,--extended_output\tOption to print every output file (default: false, choice: false,0,true,1); overrides --ltq-estimate and the LTQ estimate of --bonsai-output-mode\n"
               << "\t-gz,--gzip_output\tCompress the numerical text output files with gzip (.gz); overridden by -npy\n"
               << "\t-npy,--npy_output\tWrite the numerical output files as NumPy arrays (.npy; float32 matrices, float64 per-gene vectors) instead of text; overrides -gz\n"
               << "\t--bonsai-output-mode\tThe preset for Bonsai: -npy -v_m EAP --ltq-estimate measured\n"
