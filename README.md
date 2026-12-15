@@ -184,7 +184,7 @@ matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
 
 ## GPU (optional)
 
-When Sanity is built with CUDA (see [Installation](#installation)) and an NVIDIA GPU is available, the MAP, EAP and MLE fits run on the GPU.
+When Sanity is built with CUDA (see [Installation](#installation); the Bioconda package for Linux x86-64 is) and an NVIDIA GPU is available, the MAP, EAP and MLE fits run on the GPU.
 They make the same estimates as on the CPU, which they match to rounding (see [Agreement with the CPU](#agreement-with-the-cpu)).
 MARG always runs on the CPU.
 
@@ -251,6 +251,22 @@ The gene variance of EAP is an average over the grid, so it differs by rounding 
 
 ## Installation
 
+### With conda (Bioconda)
+
+Sanity is packaged on [Bioconda](https://bioconda.github.io) for Linux (x86-64 and ARM) and macOS (Intel and Apple Silicon).
+The package has `Sanity`, `Sanity_distance` and `Sanity_gene_correlation`, and needs no compiler:
+```
+mamba create -n sanity -c conda-forge -c bioconda sanity
+mamba activate sanity
+Sanity --version
+```
+(`conda` works in place of `mamba`.)
+* The Linux x86-64 package has the GPU fit: it uses an NVIDIA GPU when one is visible and needs only the NVIDIA driver, with no CUDA installation. The other packages fit on the CPU.
+* The x86-64 packages need a CPU with AVX2 (x86-64-v3), which almost every x86-64 CPU made since 2015 has.
+* The packages are compiled for those generic CPUs. Building from source (below) optimises for the CPU of the machine that compiles, which may be faster.
+
+### From source
+
 Text formatting requires floating-point `std::to_chars` support in the C++17
 standard library.
 
@@ -278,16 +294,18 @@ git clone https://github.com/jmbreda/Sanity.git
 		```
 		port install gcc13
 		```
-		&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Tell the Makefile to use it by compiling with `make CC=g++-mp-13` (adjust the version number to the package you installed).
+		&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Tell the Makefile to use it by compiling with `make CXX=g++-mp-13` (adjust the version number to the package you installed).
 * Move to the source code directory and compile.
 ```
 cd Sanity/src
 make
 ```
-* The binary file is located in
+* The binary files `Sanity`, `Sanity_distance` and `Sanity_gene_correlation` are located in
 ```
-Sanity/bin/Sanity
+Sanity/bin
 ```
+* Optionally, `make install` copies them to `/usr/local/bin`, or to the `bin` folder of another place with `make install PREFIX=/some/place`.
+* `make` compiles with the compiler in `CXX` (default: `g++`) and adds `CPPFLAGS`, `CXXFLAGS` and `LDFLAGS`, from the environment or the command line, after its own flags.
 * GPU support (optional; Linux with an NVIDIA GPU)
 	* If the CUDA compiler `nvcc` is on the `PATH`, `make` also builds the GPU code; otherwise it builds Sanity for the CPU only. `make GPU=0` builds for the CPU only even if `nvcc` is present.
 	* The GPU code is built for every major GPU architecture of the installed CUDA version (`CUDA_ARCH=all-major`), with code that the driver compiles for newer GPUs, so one binary runs on any NVIDIA GPU that this CUDA version supports. `make CUDA_ARCH=native` builds only for the GPUs of the machine, which compiles faster.
@@ -329,15 +347,7 @@ Options:
 ### Installation
 Same dependencies as Sanity (see above).
 
-* Move to the source code directory and compile.
-```
-cd Sanity/src
-make Sanity_distance
-```
-* The binary file is located in
-```
-Sanity/bin/Sanity_distance
-```
+`make` in `Sanity/src` builds `Sanity/bin/Sanity_distance` together with Sanity; `make Sanity_distance` builds it alone.
 
 <a name="sorting-mtx-file-by-row-gene-indices"></a>
 ### MTX files that are not sorted by row (gene) indices

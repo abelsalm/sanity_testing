@@ -1,5 +1,6 @@
 #include "helpers/io/read_input_files.hpp"
 #include "helpers/io/fast_mtx_reader.hpp"
+#include "helpers/io/parse_double.hpp"
 #include "helpers/io/gene_sorted_entries.hpp"
 #include <chrono>
 #include <omp.h>
@@ -64,6 +65,12 @@ bool FileReader::is_open() const
 char *FileReader::getline()
 {
     if (!is_open_flag)
+        return nullptr;
+
+    // Once a gzip file has been read to its end, gzgets must not be called again: from zlib 1.3.2 on, a further call
+    // after a last line without a final newline sets the error "unexpected end of file", which read_failed would
+    // report as a damaged file. A file that was cut off has its error set already while its last line is read.
+    if (is_gzipped && gzeof(gz_fp))
         return nullptr;
 
     if (max_line_length == 0)
@@ -233,7 +240,7 @@ bool FileReader::read_failed()
 /*** end of FileReader class implementation ***/
 
 
-// Removes the spaces around a field, and one leading plus sign, which std::from_chars does not take.
+// Removes the spaces around a field, and one leading plus sign, which std::from_chars and parse_double do not take.
 static std::string_view number_text(std::string_view field)
 {
     while (!field.empty() && (field.front() == ' ' || field.front() == '\t' || field.front() == '\r'))
@@ -265,8 +272,7 @@ bool parse_count_field(std::string_view field, double &value)
     }
     else
     {
-        const auto parsed = std::from_chars(beginning, ending, parsed_value);
-        if (parsed.ec != std::errc{} || parsed.ptr != ending)
+        if (!sanity::parse_double(beginning, ending, parsed_value))
         {
             return false;
         }

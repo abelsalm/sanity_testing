@@ -1,6 +1,7 @@
 #ifndef SANITY_FAST_MTX_READER_HPP
 #define SANITY_FAST_MTX_READER_HPP
 
+#include "helpers/io/parse_double.hpp"
 #include "helpers/io/read_input_files.hpp"
 #include <algorithm>
 #include <atomic>
@@ -49,8 +50,7 @@ inline std::uint64_t parse_count(const char*& cursor, const char* ending) {
         return integral;
     }
     double value = 0;
-    const auto real_result = std::from_chars(beginning, cursor, value);
-    if (real_result.ec != std::errc{} || real_result.ptr != cursor || cursor == beginning)
+    if (!sanity::parse_double(beginning, cursor, value))
         throw std::runtime_error("Invalid count in MTX input");
     if (!std::isfinite(value) || value < 0)
         throw std::runtime_error("MTX counts must be finite and nonnegative");
