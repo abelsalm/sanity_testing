@@ -1,5 +1,5 @@
-version: 3.0.0
-date-released: '2026-11-29'
+version: 3.1.0
+date-released: '2026-12-08'
 message: "If you use Sanity in your research, please cite it using the metadata below."
 title: "Sanity: SAmpling-Noise-corrected Inference of Transcription ActivitY"
 abstract: "A Bayesian normalization procedure for single-cell RNA-seq data that corrects for sampling noise and measures expression in terms of fold changes without tunable parameters."

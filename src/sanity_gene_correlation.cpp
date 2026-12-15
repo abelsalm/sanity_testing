@@ -33,6 +33,7 @@ void get_correlation_full(double *corr_full, double *corr_error, double *log_fol
 // I/O
 void parse_argv(int argc,char** argv, string &sanity_folder, double &s2n_cutoff, int &num_genes, int &num_cells);
 static void show_usage(void);
+static void read_vector_file(const string &path, int num_genes, double *values_g);
 void load_matrix(string sanity_folder, double **log_fold_change_gc, double **log_fold_change_error_sq_gc, double *gene_variance_g, double **measurement_log_fold_change_gc, double **measurement_error_sq_gc, int num_genes, int num_cells);
 
 
@@ -79,25 +80,15 @@ int main(int argc, char** argv){
 	cout << "data loaded \n";
       
 
-	// Compute signal 2 noise
-	double signal_to_noise_g[num_genes]; // Square root of the mean over cells of delta_gc^2/epsilon_gc^2; genes below s2n_cutoff are dropped.
+	// The signal-to-noise of every gene as Sanity computed it (gene_signal_to_noise.txt); genes below s2n_cutoff are dropped.
+	// It cannot be recomputed here: its noise is the error bar on x_gc - mu_g, which is not in the output files.
+	double signal_to_noise_g[num_genes];
 	int num_genes_kept(0);
 	if (s2n_cutoff > 0.0)
 	  {
-	    double mean_log_fold_change;
-	    double log_fold_change_sample_var;
-	    double mean_log_fold_change_error_sq;
-	    
+	    read_vector_file(sanity_folder + "gene_signal_to_noise.txt", num_genes, signal_to_noise_g);
 	    for(g=0;g<num_genes;g++)
 	      {
-		signal_to_noise_g[g] = 0;
-		for(c=0;c<num_cells;c++)
-		  {
-		    signal_to_noise_g[g] += log_fold_change_all_gc[g][c]*log_fold_change_all_gc[g][c]/log_fold_change_error_sq_all_gc[g][c];
-		  }
-	        signal_to_noise_g[g] /= ((double) num_cells);
-		signal_to_noise_g[g] = sqrt(signal_to_noise_g[g]);
-		
 		if(signal_to_noise_g[g] >= s2n_cutoff)
 		  {
 		    num_genes_kept += 1;

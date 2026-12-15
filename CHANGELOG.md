@@ -1,5 +1,25 @@
-## [Unreleased]
+## [3.1.0] - 2026-12-08
 ### Changed
+- `gene_signal_to_noise` divides the signal x*_gc - mu_g by the posterior error bar on that deviation instead of
+  the posterior error bar on x_gc. The error bar on x_gc includes the uncertainty on the gene mean, which shifts
+  every x_gc together and does not change the deviations from the mean. With rho_gc = n_g f*_gc v_g /
+  (n_g f*_gc v_g + 1) and <rho> its mean over the cells, the squared error bar on the deviation is
+  v_g (1 - rho_gc) - (v_g / C) (1 - rho_gc^2 / <rho>); MARG averages it over the grid and adds the spread of the
+  deviation over the grid. No other output file changes. The value rises for genes with few counts, by a factor
+  of about sqrt(1 + 1/(n_g v_g)), and falls for genes in which a few cells have much more precise LTQs than the
+  gene mean, because the error bar on their deviation cannot be smaller than that of the mean.
+- The default of `-v_m` is EAP instead of MAP: without the option, the gene variance is its expected value over
+  the posterior, and every estimate is made there. This is the method `--bonsai-output-mode` already used. Pass
+  `-v_m MAP` for the previous default.
+- EAP uses the expected value of the gene variance itself, the sum over the grid of the posterior probability times
+  the variance, instead of the grid point closest to it. The cell fractions are fitted once more at that value.
+  `gene_variances` changes by at most half a grid step (3.5% with the default grid) and every other estimate of an
+  EAP run, `--bonsai-output-mode` included, changes with it. `gene_variances_likelihood` is unchanged, and so is
+  the output of MAP, MLE and MARG.
+- `Sanity_gene_correlation` and `Sanity_distance` read `gene_signal_to_noise.txt` and apply `-s2n` to it instead
+  of computing a ratio from the posterior LTQs and their error bars. For `Sanity_distance` this replaces its own
+  ratio (the sample variance of the deviations over the mean squared error bar), so both tools now select the
+  same genes at the same cut-off. An output folder written by 3.0.0 holds the previous definition of the file.
 - Every reader of counts applies the same rules to the text of a number, so that a file is accepted or rejected
   whatever reader it goes through. Before, TSV and gzip input took `4abc` as 4 and `0x10` as 16, and took negative
   counts and `nan` up to the fit, which then aborted. A count must be a finite number of at least 0, in decimal or

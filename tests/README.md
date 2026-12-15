@@ -74,14 +74,16 @@ its temporary files.
 Run `python3 compare_numpy_fit.py` after compiling. It is an independent NumPy
 implementation of the formulas Sanity's fit implements: q_g is solved by
 bisection with its own Lambert W iteration, then come the log likelihood L(v),
-the estimates at the selected grid point (the posterior LTQs and their
+the estimates at the selected gene variance (the posterior LTQs and their
 variances, the gene mean and its variance, the measurement LTQs and their
 variances) and the MARG averages over the grid. The script compares the
 `-e 1 -npy` output of all four `-v_m` methods with these, on a synthetic
 24 x 60 matrix or on a TSV given with `--counts`, and checks the identities
 the fit relies on (`sum_c f*_c = 1`, `<x*> = log(n_g) - q_g`, the closed-form
 covariance, posterior variances and variance of the gene mean against the
-numerically inverted precision matrix of the posterior, and the constant
+numerically inverted precision matrix of the posterior, the variance of the
+deviation from the gene mean (the noise of the signal-to-noise) against the same
+inverse with the mean projected out, and the constant
 offset between L(v) and the previous likelihood). It exits with 1 if any check fails.
 
 ## Inference changes
@@ -98,7 +100,8 @@ empty genes and a custom variance grid.
 Extended text, NPY arrays, Bonsai-mode arrays and identifier order must match
 exactly. Command metadata is excluded because the executable paths differ.
 A reference older than 3.0 writes other file names, so the comparison only
-works between 3.0 builds.
+works from 3.0 on. The signal-to-noise changed in 3.1, so against a 3.0.0
+reference the comparison stops at `gene_signal_to_noise`.
 Inputs and outputs are generated in a temporary directory and removed.
 
 The inference comparison also covers cached fitting constants, including

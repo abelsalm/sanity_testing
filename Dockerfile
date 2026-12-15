@@ -3,9 +3,9 @@ FROM ubuntu:26.04
 
 ##### METADATA #####
 LABEL base.image="ubuntu:26.04"
-LABEL version="3.0"
+LABEL version="3.1"
 LABEL software="Sanity"
-LABEL software.version="3.0"
+LABEL software.version="3.1"
 LABEL software.description="Sanity"
 LABEL software.website="https://github.com/jmbreda/Sanity"
 LABEL software.documentation="https://github.com/jmbreda/Sanity"

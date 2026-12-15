@@ -59,8 +59,8 @@ The first line of the MTX file must be the banner `%%MatrixMarket matrix coordin
 * `-npy`: (optional flag, no value) Write the numerical output files as NumPy arrays (`.npy`; float32 matrices, float64 per-gene vectors) instead of text. Overrides `-gz`. See [Output formats](#output-formats-optional).
 * `--bonsai-output-mode`: (optional flag, no value) The preset for Bonsai: `-npy -v_m EAP --ltq-estimate measured`. See [Bonsai output mode](#bonsai-output-mode-optional).
 * `-v_m`: (optional, expert-user-only) Choose the method to estimate gene-variances $v_g$. In the MAP, EAP, MLE-options, one value for $v_g$ is fixed, and the corresponding gene expression estimates are returned, in the MARG-option, the gene expression estimates are obtained by marginalizing $v_g$. The options are:
-    * MAP (**default**): Use the maximum a posteriori estimate for $v_g$.
-    * EAP: expected value of $v_g$ over the posterior.
+    * EAP (**default**): Use the expected value of $v_g$ over the posterior.
+    * MAP: Use the maximum a posteriori estimate for $v_g$.
     * MLE: maximum likelihood estimate for $v_g$.
     * MARG: (original method) The reported $v_g$ is the EAP estimate, but unlike the EAP option above, this value is not fixed when computing the gene expression estimates — instead, the gene expression estimates are obtained by marginalizing over the posterior of $v_g$.
 * `-vmin/-vmax`: (optional, expert-user-only) Minimal and maximal considered values of the variance in log transcription quotients (double, default: *v<sub>min</sub>=*`0.001` *v<sub>max</sub>=*`50`)
@@ -69,14 +69,16 @@ The first line of the MTX file must be the banner `%%MatrixMarket matrix coordin
 ### How the fit works
 
 For every gene, Sanity fits the optimal cell fractions *f\*<sub>gc</sub>* and the log marginal likelihood *L(v<sub>g</sub>)*
-at every point of the variance grid, keeping only four numbers per grid point. For MAP, MLE and EAP one grid point is
-then selected and all cell estimates are made there, in two passes over the cells and without per-cell scratch arrays:
+at every point of the variance grid, keeping only four numbers per grid point. For MAP, MLE and EAP one value of
+*v<sub>g</sub>* is then selected and all cell estimates are made there, in two passes over the cells and without
+per-cell scratch arrays. MAP and MLE select a grid point; EAP selects the posterior mean of *v<sub>g</sub>* over the
+grid, which lies between two grid points, and fits the cell fractions once more at that value. The estimates are:
 the posterior LTQs *x\*<sub>gc</sub> = log(f\*<sub>gc</sub>) + log(n<sub>g</sub>) − log(N<sub>c</sub>)*, their posterior
 error bars *&epsilon;<sub>gc</sub>* (the diagonal of the posterior covariance of the Laplace approximation, which includes
 the uncertainty on the gene mean), the mean LTQ *&mu;<sub>g</sub> = &lang;x\*&rang;* with its error bar, and the
 measurement LTQs *x<sup>m</sup><sub>gc</sub>* (the posterior with the prior divided out) with error bars
 *1/sqrt(n<sub>g</sub> f\*<sub>gc</sub>)*. MARG makes the same estimates at every grid point and averages them over the
-posterior of *v<sub>g</sub>*, bin by bin. The selected *v<sub>g</sub>* is the same as in version 2.0. Zero-count cells get the same posterior error bar as every other cell; the earlier asymmetric
+posterior of *v<sub>g</sub>*, bin by bin. For MAP, MLE and MARG the reported *v<sub>g</sub>* is the same as in version 2.0. Zero-count cells get the same posterior error bar as every other cell; the earlier asymmetric
 zero-count error bar is gone. Runs with different `-n` give bit-identical results.
 
 Text output uses fixed six-decimal formatting. Each inference worker formats
@@ -121,7 +123,7 @@ The per-gene vectors, one value per line in the order of `geneID.txt`, are alway
 * `gene_means.txt`: the mean LTQ *&mu;<sub>g</sub> = &lang;x\*<sub>gc</sub>&rang;* of each gene over all cells.
 * `gene_means_error_bars.txt`: the error bars (standard deviations) on *&mu;<sub>g</sub>*.
 * `gene_variances.txt`: the estimated variance *v<sub>g</sub>* of the LTQs *x<sub>gc</sub>* across cells. These variances are different, and generally larger, than the variance of the estimates in `ltqs_posterior.txt`, because they take the uncertainty on each *x<sub>gc</sub>* into account; when estimates of true gene expression variability are needed, use this file.
-* `gene_signal_to_noise.txt`: the signal-to-noise of each gene, the root mean square over the cells of the deviation of the posterior LTQ from the gene mean in units of its error bar, *sqrt(&lang;((x\*<sub>gc</sub> − &mu;<sub>g</sub>) / &epsilon;<sub>gc</sub>)<sup>2</sup>&rang;)*. A gene whose LTQs all lie within their error bars of the gene mean scores below 1; a gene above 1 varies between cells by more than the uncertainty on its LTQs. The value can be recomputed from `ltqs_posterior.txt`, `ltqs_posterior_error_bars.txt` and `gene_means.txt`, and is the quantity `Sanity_gene_correlation` applies its `-s2n` cut-off to. `Sanity_distance` uses a different ratio for its `-s2n` cut-off: the sample variance of the deviations over the mean squared error bar.
+* `gene_signal_to_noise.txt`: the signal-to-noise of each gene, the root mean square over the cells of the signal in units of its error bar, *sqrt(&lang;(s\*<sub>gc</sub> / &epsilon;<sub>s,gc</sub>)<sup>2</sup>&rang;)*. The signal *s\*<sub>gc</sub> = x\*<sub>gc</sub> − &mu;<sub>g</sub>* is the deviation of the posterior LTQ from the gene mean, and *&epsilon;<sub>s,gc</sub>* is the posterior error bar on that deviation. This is not the error bar on the LTQ in `ltqs_posterior_error_bars.txt`: an error on the gene mean shifts the LTQs of all cells together, which adds to the error bar of every LTQ but leaves the deviations from the mean as they are. A gene whose deviations all lie within their error bars scores below 1; a gene above 1 varies between cells by more than the uncertainty on those deviations. `Sanity_gene_correlation` and `Sanity_distance` apply their `-s2n` cut-off to this file.
 
 Always written as well: `geneID.txt` and `cellID.txt`, the gene and cell IDs in the order of the rows and columns,
 and `sanity_command.txt`, which records the timestamp, the Sanity version, `# Method:` (the `-v_m` method),
@@ -195,7 +197,7 @@ matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
     -npy, --npy_output                  Write the numerical output files as NumPy arrays (.npy; float32 matrices, float64 per-gene vectors) instead of text; overrides -gz
     --bonsai-output-mode                The preset for Bonsai: -npy -v_m EAP --ltq-estimate measured
     -ltq, --ltq-estimate                Which per-cell LTQ estimates are written: posterior (x* with posterior error bars, default), measured (x^m with measurement error bars; the default in Bonsai output mode) or both; -e 1 writes both kinds
-    -v_m, --v_method                    Option to specify the method for variance estimation (default: MAP, choice: MAP, EAP, MLE, MARG)
+    -v_m, --v_method                    Option to specify the method for variance estimation (default: EAP, choice: EAP, MAP, MLE, MARG)
     -vmin, --variance_min               Minimal value of variance in log transcription quotient (default: 0.001)
     -vmax, --variance_max               Maximal value of variance in log transcription quotient (default: 50)
     -nbin, --number_of_variance_bins    Number of bins for the variance in log transcription quotient  (default: 160)
@@ -243,7 +245,7 @@ Sanity/bin/Sanity
 * Alternatively, pre-built binaries are published on the repository's [Releases](https://github.com/jmbreda/Sanity/releases) page.
 
 ## Sanity_distance
-Compute cell-cell distances from Sanity output files. Needs the text output of `--ltq-estimate both` or `-e 1`: the posterior estimates for the signal-to-noise cut-off and the Euclidean distance, the measurement estimates (the prior divided out, SI Eqs. 62 and 63) for the distance with error bars.
+Compute cell-cell distances from Sanity output files. Needs the text output of `--ltq-estimate both` or `-e 1`: `gene_signal_to_noise.txt` for the signal-to-noise cut-off, the posterior estimates for the Euclidean distance, the measurement estimates (the prior divided out, SI Eqs. 62 and 63) for the distance with error bars.
 ### Input
 * `-f`: The output folder of the Sanity run, specified with the `-d` option in Sanity (`'path/to/folder'`)
 * `-s2n`: (optional) The gene signal to noise ratio used as gene cut-off (double, default: `1.0`)

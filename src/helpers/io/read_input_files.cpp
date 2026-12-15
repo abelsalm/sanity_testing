@@ -440,7 +440,7 @@ void index_tsv_counts(std::string in_file,
     // PASS 2: Parallel processing of rows
     // The input_* vectors run over all input rows (genes) or cells, before genes without counts are dropped.
     std::vector<std::string> input_gene_names_g(num_input_rows);
-    std::vector<double> input_gene_totals_g(num_input_rows, 0.0); // n_g of every input row (SI Eq. 15).
+    std::vector<double> input_gene_totals_g(num_input_rows, 0.0); // N_g of every input row (SI Eq. 15).
     std::vector<char> is_expressed(num_input_rows, 0);
     std::vector<double> input_cell_totals_c(static_cast<size_t>(num_cells), 0.0); // N_c of every cell (SI Eq. 9).
     std::atomic<bool> parse_error(false);
@@ -589,7 +589,7 @@ void index_tsv_counts(std::string in_file,
 
     gene_names_g.clear();
     tsv_offsets_g.clear();
-    std::vector<double> kept_gene_totals_g; // n_g of the genes with at least one count.
+    std::vector<double> kept_gene_totals_g; // N_g of the genes with at least one count.
     num_genes = 0;
 
     for (int row_idx = 0; row_idx < num_input_rows; ++row_idx)
@@ -765,7 +765,7 @@ static MtxScan index_mtx_counts_serial(std::string in_file, int &num_input_rows,
     // Prepare accumulators
     std::vector<char> expressed_genes(num_input_rows, 0);
     std::vector<RowBlock> row_blocks_tmp(num_input_rows);
-    std::vector<double> input_gene_totals_g(num_input_rows, 0.0); // n_g of every input row (SI Eq. 15).
+    std::vector<double> input_gene_totals_g(num_input_rows, 0.0); // N_g of every input row (SI Eq. 15).
     std::vector<double> input_cell_totals_c(static_cast<std::size_t>(num_cells), 0.0); // N_c of every cell (SI Eq. 9).
     for (int g = 0; g < num_input_rows; ++g)
     {

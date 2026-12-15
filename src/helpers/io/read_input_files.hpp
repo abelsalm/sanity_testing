@@ -79,7 +79,7 @@ bool parse_index_field(std::string_view field, long long &value, long long minim
 //   num_genes: G, the number of genes with at least one count; only these are kept.
 //   num_cells: C, the number of cells.
 //   cell_totals_c: N_c, the total counts of each cell (SI Eq. 9).
-//   gene_totals_g: n_g, the total counts of each kept gene (SI Eq. 15).
+//   gene_totals_g: N_g, the total counts of each kept gene (SI Eq. 15).
 
 // For UMI count matrix
 // tsv_offsets_g holds the file position of the row of each kept gene.
