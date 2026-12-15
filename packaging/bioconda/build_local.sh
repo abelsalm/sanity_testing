@@ -12,7 +12,7 @@ trap 'rm -rf "${work}"' EXIT
 mkdir -p "${work}/source" "${work}/recipes/sanity"
 (cd "${repo}" && git ls-files -z | tar --null -T - -cf -) | tar -xf - -C "${work}/source"
 
-cp "${here}/build.sh" "${work}/recipes/sanity/"
+cp "${here}/build.sh" "${here}/run_test.sh" "${work}/recipes/sanity/"
 # The source of the recipe becomes the copy of this checkout, and the version the one of src/Version.h
 awk -v version="${version}" -v path="${work}/source" '
     /^{% set version/ { print "{% set version = \"" version "\" %}"; next }
