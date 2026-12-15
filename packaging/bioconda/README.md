@@ -3,7 +3,7 @@
 `meta.yaml` and `build.sh` are the recipe for the `sanity` package on [Bioconda](https://bioconda.github.io).
 The recipe that Bioconda builds is the copy in `recipes/sanity/` of
 [bioconda/bioconda-recipes](https://github.com/bioconda/bioconda-recipes); this folder is where it is drafted and tested.
-It needs a release of Sanity that has the Makefile of this branch (`CXX`, `CXXFLAGS`, `make install`) and the GPU fit.
+It needs a release of Sanity that has the Makefile of this branch (`CXX`, `CXXFLAGS`, `make install`) and the GPU fit: 3.2.0.
 
 ## What the package is
 
@@ -16,8 +16,8 @@ It needs a release of Sanity that has the Makefile of this branch (`CXX`, `CXXFL
 
 ## Before the pull request to Bioconda
 
-1. Tag the release, then set `version` and the `sha256` of the release tarball in `meta.yaml`
-   (`curl -L <url> | sha256sum`).
+1. Tag the release `v3.2.0`, then set the `sha256` of the release tarball in `meta.yaml`
+   (`curl -L <url> | sha256sum`); `version` is 3.2.0 already.
 2. Everyone under `recipe-maintainers` agrees to be listed: Bioconda pings them on the pull request and on
    every later update of the recipe.
 3. Build and test on macOS (see below); so far only linux-64 has been built.

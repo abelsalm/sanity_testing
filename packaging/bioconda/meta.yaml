@@ -1,6 +1,7 @@
 {% set name = "sanity" %}
-# TODO at release: the version and the sha256 of the release that first has the GPU fit (placeholders below).
-{% set version = "3.1.0" %}
+# 3.2.0 is the release that first has the GPU fit.
+# TODO at release: the sha256 of the release tarball (placeholder below).
+{% set version = "3.2.0" %}
 
 package:
   name: {{ name }}
