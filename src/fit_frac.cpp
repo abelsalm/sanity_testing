@@ -1,4 +1,5 @@
 #include "fit_frac.hpp"
+#include "fit_formulae.hpp"
 #include "helpers/math/FukushimaLambertW.h"
 #include <iostream>
 #include <iomanip> // Required for setprecision
@@ -68,7 +69,7 @@ double fit_fractions(double *fractions_c, const std::vector<double>& umi_counts_
     const double log_total_times_variance = std::log(total_times_variance);
     for (int c = 0; c < num_cells; ++c)
     {
-        lambert_log_arg_base_c[c] = log_cell_totals_c[c] + umi_counts_c[c] * gene_variance + log_total_times_variance;
+        lambert_log_arg_base_c[c] = lambert_log_arg_base(log_cell_totals_c[c], umi_counts_c[c], gene_variance, log_total_times_variance);
     }
 
     // Newton's method on the residual converges if it starts where the residual is negative: the residual is a strictly
@@ -147,8 +148,7 @@ void reconstruct_fractions(double *fractions_c, const std::vector<double>& umi_c
     const double inv_total_times_variance = 1.0 / total_times_variance;
     const double log_total_times_variance = std::log(total_times_variance);
     for (int c = 0; c < num_cells; ++c) {
-        const double lambert_log_arg_base = log_cell_totals_c[c] + umi_counts_c[c] * gene_variance + log_total_times_variance;
-        const double lambert_log_arg = lambert_log_arg_base - q;
+        const double lambert_log_arg = lambert_log_arg_base(log_cell_totals_c[c], umi_counts_c[c], gene_variance, log_total_times_variance) - q;
         const double lambert_w = lambert_w0_of_exp(lambert_log_arg);
         fractions_c[c] = lambert_w * inv_total_times_variance;
     }

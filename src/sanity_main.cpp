@@ -10,6 +10,7 @@
 #include "helpers/io/dense_row_reader.hpp"
 #include "gene_fit.hpp"
 #include "logging.hpp"
+#include "sanity_gpu.hpp"
 #include "sanity_input.hpp"
 #include "sanity_options.hpp"
 #include "sanity_output.hpp"
@@ -37,6 +38,11 @@ int main(int argc, char **argv)
     const int num_threads = options.num_threads;
     const int num_bins = options.num_bins;
 
+    // Decide between the CPU and the GPUs first, so that --device gpu fails at once without a GPU.
+    DevicePlan device_plan;
+    if (!plan_devices(options, device_plan))
+        return 1;
+
     // The output folder is made before the input is read: an MTX input that is not sorted by gene is sorted into a
     // temporary file, which is by default made in the output folder.
     if (!prepare_output_folder(options))
@@ -63,9 +69,17 @@ int main(int argc, char **argv)
     for (int k = 0; k < num_bins; ++k)
         variance_grid_k[k] = options.variance_min * std::exp(log_variance_step * k);
 
-    write_command_metadata(options, argc, argv);
+    write_command_metadata(options, device_plan.description, argc, argv);
     // Open every output file and write its header and the gene, cell and variance-grid identifiers.
     SanityOutput output(options, counts.gene_names_g, counts.cell_names_c, variance_grid_k);
+
+    if (!device_plan.gpus.empty())
+    {
+        fit_on_gpus(options, device_plan, counts, log_cell_totals_c, sum_cell_totals, variance_grid_k, output);
+        output.close();
+        logging_debug("Finished fitting all genes");
+        return 0;
+    }
 
     std::exception_ptr output_failure;
     logging_debug("Starting the fitting of gene expression levels");

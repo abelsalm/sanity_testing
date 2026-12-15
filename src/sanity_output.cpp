@@ -148,7 +148,7 @@ bool prepare_output_folder(const SanityOptions &options)
     return true;
 }
 
-void write_command_metadata(const SanityOptions &options, int argc, char **argv)
+void write_command_metadata(const SanityOptions &options, const std::string &device, int argc, char **argv)
 {
     std::ofstream cmd_file(options.out_folder + "sanity_command.txt", std::ios::trunc);
     std::time_t now = std::time(NULL);
@@ -167,6 +167,7 @@ void write_command_metadata(const SanityOptions &options, int argc, char **argv)
     cmd_file << "# LTQ estimate: " << ltq_estimate_name(options.ltq_estimate) << "\n";
     if (options.bonsai_output_mode)
         cmd_file << "# Output mode: bonsai\n";
+    cmd_file << "# Device: " << device << "\n";
     cmd_file << argv[0];
     for (int i = 1; i < argc; ++i)
         cmd_file << " " << argv[i];
@@ -284,6 +285,14 @@ SanityOutput::PreparedRow SanityOutput::prepare_row(const RowComputation &result
         }
     }
     return row;
+}
+
+bool SanityOutput::writes(OutputField field) const
+{
+    for (const FieldFile &file : files_)
+        if (file.field == field)
+            return true;
+    return false;
 }
 
 void SanityOutput::write_row(const PreparedRow &row)

@@ -58,4 +58,22 @@ RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c
                                          VarianceMethod variance_method, const std::vector<double>& log_cell_totals_c,
                                          double sum_cell_totals, GeneWorkspace& workspace);
 
+// The steps between the two stages of the fit, which the GPU version (sanity_gpu.cpp) makes on the host.
+
+// p_gk, the normalised posterior over the grid (SI Eq. 34), from log P(n_g|N; v_k) and its maximum over the grid.
+void normalise_posterior(const std::vector<double>& log_likelihood_k, double max_log_likelihood,
+                         std::vector<double>& variance_likelihood_k);
+
+// The grid point whose v_k is reported as v*_g by the MLE and MAP methods; max_likelihood_bin is the first grid
+// point with the largest log P(n_g|N; v_k). Throws for EAP and MARG, which do not select a grid point.
+int select_variance_bin(VarianceMethod variance_method, const std::vector<double>& variance_likelihood_k,
+                        const std::vector<double>& variance_grid_k, int max_likelihood_bin);
+
+// <v_g> = sum_k p_gk v_k, the expected a posteriori gene variance: the v*_g of the EAP and MARG methods.
+double posterior_mean_variance(const std::vector<double>& variance_likelihood_k, const std::vector<double>& variance_grid_k);
+
+// The grid point closest to gene_variance on the log scale of the grid: q_g at that point is where the search for
+// q_g at gene_variance starts.
+int closest_variance_bin(const std::vector<double>& variance_grid_k, double gene_variance);
+
 #endif

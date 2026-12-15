@@ -27,7 +27,9 @@ enum class Option
     GzipOutput,
     NpyOutput,
     BonsaiOutputMode,
-    LtqEstimateOption
+    LtqEstimateOption,
+    DeviceOption,
+    BatchGenes
 };
 
 struct OptionSpec
@@ -55,6 +57,8 @@ const std::vector<OptionSpec> option_table = {
     {Option::NpyOutput, {"-npy", "--npy_output", "--npy", "--npy-output"}, false},
     {Option::BonsaiOutputMode, {"--bonsai-output-mode"}, false},
     {Option::LtqEstimateOption, {"-ltq", "--ltq-estimate", "--ltq_estimate"}, true},
+    {Option::DeviceOption, {"--device"}, true},
+    {Option::BatchGenes, {"--batch-genes", "--batch_genes"}, true},
 };
 
 // Returns the table entry matched by `arg`, or nullptr if `arg` is not a known option.
@@ -108,6 +112,22 @@ bool parse_ltq_estimate(const std::string &name, LtqEstimate &ltq_estimate)
     else
     {
         logging_debug("Invalid value for --ltq-estimate: '" + name + "' (choice: posterior, measured, both).");
+        return false;
+    }
+    return true;
+}
+
+bool parse_device(const std::string &name, DeviceChoice &device)
+{
+    if (name == "auto")
+        device = DeviceChoice::Auto;
+    else if (name == "cpu")
+        device = DeviceChoice::Cpu;
+    else if (name == "gpu")
+        device = DeviceChoice::Gpu;
+    else
+    {
+        logging_debug("Invalid value for --device: '" + name + "' (choice: auto, cpu, gpu).");
         return false;
     }
     return true;
@@ -228,6 +248,18 @@ ParseResult parse_options(int argc, char **argv, SanityOptions &options)
         case Option::LtqEstimateOption:
             ltq_estimate_str = value;
             break;
+        case Option::DeviceOption:
+            if (!parse_device(value, options.device))
+                return ParseResult::Error;
+            break;
+        case Option::BatchGenes:
+            options.gpu_genes_per_batch = std::atoi(value.c_str());
+            if (options.gpu_genes_per_batch < 1)
+            {
+                logging_debug("Invalid value for --batch-genes: '" + value + "' (a positive number of genes).");
+                return ParseResult::Error;
+            }
+            break;
         default:
             break;
         }
@@ -298,7 +330,9 @@ void show_usage()
               << "\t-vmin,--variance_min\tMinimal value of variance in log transcription quotient (default: 0.001)\n"
               << "\t-vmax,--variance_max\tMaximal value of variance in log transcription quotient (default: 50)\n"
               << "\t-nbin,--number_of_variance_bins\tNumber of bins for the variance in log transcription quotient  (default: 160)\n"
-              << "\t-v_m,--v_method\t\tOption to specify the method for variance estimation (default: EAP, choice: EAP, MAP, MLE, MARG)\n";
+              << "\t-v_m,--v_method\t\tOption to specify the method for variance estimation (default: EAP, choice: EAP, MAP, MLE, MARG)\n"
+              << "\t--device\t\tWhere to fit the genes: auto (the GPUs given to this process if they can be used, otherwise the CPU; default), cpu, or gpu (stop with an error if no GPU can be used). MARG always runs on the CPU\n"
+              << "\t--batch-genes\t\tNumber of genes fitted together on each GPU (default: 256)\n";
 }
 
 const char *variance_method_name(VarianceMethod variance_method)

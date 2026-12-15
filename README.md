@@ -65,6 +65,8 @@ The first line of the MTX file must be the banner `%%MatrixMarket matrix coordin
     * MARG: (original method) The reported $v_g$ is the EAP estimate, but unlike the EAP option above, this value is not fixed when computing the gene expression estimates — instead, the gene expression estimates are obtained by marginalizing over the posterior of $v_g$.
 * `-vmin/-vmax`: (optional, expert-user-only) Minimal and maximal considered values of the variance in log transcription quotients (double, default: *v<sub>min</sub>=*`0.001` *v<sub>max</sub>=*`50`)
 * `-nbin`: (optional, expert-user-only) Number of bins for the variance in log transcription quotients (integer, default: `160`)
+* `--device`: (optional) Where to fit the genes: `auto` (default), `cpu` or `gpu`. See [GPU](#gpu-optional).
+* `--batch-genes`: (optional) Number of genes fitted together on each GPU (integer, default: `256`). See [GPU](#gpu-optional).
 
 ### How the fit works
 
@@ -180,6 +182,48 @@ Arrays use NPY version 1.0, little-endian values and C order. Row order matches
 calculations remain double precision. In Python, arrays can be opened without loading the whole
 matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
 
+## GPU (optional)
+
+When Sanity is built with CUDA (see [Installation](#installation)) and an NVIDIA GPU is available, the MAP, EAP and MLE fits run on the GPU.
+They make the same estimates as on the CPU, which they match to rounding (see [Agreement with the CPU](#agreement-with-the-cpu)).
+MARG always runs on the CPU.
+
+* `--device`: Where to fit the genes.
+    * `auto` (default): on the GPUs visible to the process if any can be used, otherwise on the CPU. The log says which, and why.
+    * `cpu`: always on the CPU.
+    * `gpu`: on the GPUs; if none can be used, Sanity stops with an error instead of running on the CPU.
+* `--batch-genes`: Number of genes fitted together on each GPU (default: `256`). If a GPU has too little free memory for a batch, Sanity fits it in parts.
+
+Sanity uses every GPU visible to the process, each with a host thread of its own.
+Each GPU takes the next batch of genes as soon as it has finished one, so a faster GPU fits more of them.
+A MIG slice counts as a GPU, so a job can use whatever is free: one whole GPU, or several slices.
+Under Slurm, the visible GPUs are those the job asked for, for example:
+
+```bash
+#SBATCH --gres=gpu:2   # two GPUs or MIG slices
+./bin/Sanity -f counts.tsv -d output -n 12 --bonsai-output-mode
+```
+
+The `-n` CPU threads are shared between the GPUs: they read the counts and prepare the output rows of each batch, while the main thread writes the batches in gene order.
+`auto` also uses GPUs whose double-precision arithmetic is slow, as on most consumer and workstation cards, since these can still be faster than the CPU: a Quadro RTX 6000, which runs it at 1/32 of its single-precision speed, fitted the Baron dataset (16,016 genes, 1,937 cells) in 42 s, against 64 s on 16 cores of the same machine.
+Use `--device cpu` where the CPU is faster.
+`sanity_command.txt` records what fitted the genes on its `# Device:` line.
+
+### Agreement with the CPU
+
+The GPU does the same arithmetic for each cell as the CPU: the formulae are shared code (`src/fit_formulae.hpp`).
+The results still differ by rounding, for four reasons:
+* Sums over cells are added up in a different order.
+* The CPU build lets the compiler fuse some multiplications and additions into one operation, which rounds once instead of twice; the GPU build does not.
+* The Lambert W function is computed by Newton's method, to a relative accuracy of 2e-16 for most arguments and 2e-14 for the smallest; the CPU uses Fukushima's approximation, and for arguments above e<sup>50</sup> an asymptotic series that is accurate to 2e-9.
+* Each grid point of the gene variance is fitted from the same starting point; the CPU starts from the fit of the previous grid point. Both converge to the same root.
+
+For EAP the GPU, like the CPU, fits the cell fractions once more at the posterior mean of the gene variance, starting from the fit of the closest grid point.
+
+`tests/compare_gpu.py` runs Sanity on both and compares every output file (see [tests/README.md](tests/README.md)).
+MAP and MLE select a grid point of the gene variance, and where two grid points have almost the same posterior, rounding can in principle make the GPU select the neighbouring one; the script counts such genes separately.
+The gene variance of EAP is an average over the grid, so it differs by rounding only and is compared like the other numbers.
+
 ## Usage
 ```
   ./Sanity <option(s)>
@@ -201,6 +245,8 @@ matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
     -vmin, --variance_min               Minimal value of variance in log transcription quotient (default: 0.001)
     -vmax, --variance_max               Maximal value of variance in log transcription quotient (default: 50)
     -nbin, --number_of_variance_bins    Number of bins for the variance in log transcription quotient  (default: 160)
+    --device                            Where to fit the genes: auto (the GPUs given to this process if they can be used, otherwise the CPU; default), cpu, or gpu (stop with an error if no GPU can be used). MARG always runs on the CPU
+    --batch-genes                       Number of genes fitted together on each GPU (default: 256)
 ```
 
 ## Installation
@@ -242,6 +288,11 @@ make
 ```
 Sanity/bin/Sanity
 ```
+* GPU support (optional; Linux with an NVIDIA GPU)
+	* If the CUDA compiler `nvcc` is on the `PATH`, `make` also builds the GPU code; otherwise it builds Sanity for the CPU only. `make GPU=0` builds for the CPU only even if `nvcc` is present.
+	* The GPU code is built for every major GPU architecture of the installed CUDA version (`CUDA_ARCH=all-major`), with code that the driver compiles for newer GPUs, so one binary runs on any NVIDIA GPU that this CUDA version supports. `make CUDA_ARCH=native` builds only for the GPUs of the machine, which compiles faster.
+	* The CUDA runtime is linked statically, so the binary needs only the NVIDIA driver to use a GPU, and runs on the CPU on machines without one.
+	* `make` optimises for the CPU of the machine that compiles (`-march=native`). For a binary that also runs on other CPUs, build with, for example, `make ARCH_FLAG=-march=x86-64-v3`.
 * Alternatively, pre-built binaries are published on the repository's [Releases](https://github.com/jmbreda/Sanity/releases) page.
 
 ## Sanity_distance
@@ -310,7 +361,7 @@ python3 sort_mtx_by_row.py -i input.mtx
 ```
 
 ## Tests
-A simple test comparing Sanity's output across the `-v_m` methods (MAP, EAP, MLE, MARG) on a small count matrix is available in the `tests` directory, together with an independent NumPy implementation of the fit's equations (`tests/compare_numpy_fit.py`). See [tests/README.md](tests/README.md) for details on running them.
+A simple test comparing Sanity's output across the `-v_m` methods (MAP, EAP, MLE, MARG) on a small count matrix is available in the `tests` directory, together with an independent NumPy implementation of the fit's equations (`tests/compare_numpy_fit.py`) and a comparison of the GPU fit with the CPU fit (`tests/compare_gpu.py`). See [tests/README.md](tests/README.md) for details on running them.
 
 ## Help
 For any questions or assistance regarding Sanity, please post your question in the issues section.

@@ -13,6 +13,14 @@ enum class LtqEstimate
     Both = 2       // Both pairs of files.
 };
 
+// Where the genes are fitted (--device).
+enum class DeviceChoice
+{
+    Auto = 0, // The GPUs visible to this process if they can be used, otherwise the CPU; the default.
+    Cpu = 1,  // Always the CPU.
+    Gpu = 2   // The GPUs visible to this process; an error if none can be used.
+};
+
 // Everything the command line of Sanity can set, with its default.
 struct SanityOptions
 {
@@ -33,6 +41,8 @@ struct SanityOptions
     bool npy_output = false;                // -npy: write the numerical output files as NPY; overrides -gz.
     bool bonsai_output_mode = false;        // --bonsai-output-mode: the preset -npy -v_m EAP --ltq-estimate measured.
     LtqEstimate ltq_estimate = LtqEstimate::Posterior; // --ltq-estimate: which per-cell matrices are written; Bonsai mode defaults to Measured.
+    DeviceChoice device = DeviceChoice::Auto; // --device: fit on the CPU or the GPUs (see sanity_gpu.hpp).
+    int gpu_genes_per_batch = 256;          // --batch-genes: the number of genes fitted together on a GPU.
 };
 
 enum class ParseResult

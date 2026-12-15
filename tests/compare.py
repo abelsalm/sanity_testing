@@ -64,11 +64,12 @@ if __name__ == "__main__":
         default_results = "default_output_{}".format(method)
 
         print("Running Sanity comparison test for method {}".format(method))
+        # The reference outputs come from the CPU, so an empty CUDA_VISIBLE_DEVICES hides the GPUs from a Sanity built with GPU support.
         with open("compare.log", "at") as fout:
             subprocess.run(["../bin/Sanity", "-f", "count_table.tsv",
                 "-d", sanity_out_dir,
                 "-v_m", method,
-                "-e", "1"], stderr=fout, stdout=fout)
+                "-e", "1"], stderr=fout, stdout=fout, env=dict(os.environ, CUDA_VISIBLE_DEVICES=""))
         result = compare(default_results, sanity_out_dir)
         shutil.rmtree(sanity_out_dir)
         if result == 0:

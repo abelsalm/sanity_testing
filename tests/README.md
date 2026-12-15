@@ -28,6 +28,8 @@ Python script `compare.py` requires the `numpy` library (`pip3 install numpy` if
     ```
     Details on differences are saved in `compare.log`, which is truncated at the start of each run and covers all four methods. It is not tracked in git.
 
+`compare.py` tests the CPU: it hides any GPU from Sanity with an empty `CUDA_VISIBLE_DEVICES`, because the reference outputs come from the CPU.
+
 Note: `compare.py` exits with code 0 if every method passed, and 1 if any method FAILED, so it can be used in a script or CI. A method whose results differ but are within the `numpy.isclose` tolerances is reported as "PASSED with acceptable differences" and counts as a pass.
 
 ## Matrix Market reader
@@ -86,6 +88,17 @@ deviation from the gene mean (the noise of the signal-to-noise) against the same
 inverse with the mean projected out, and the constant
 offset between L(v) and the previous likelihood). It exits with 1 if any check fails.
 
+## GPU
+
+On a machine where Sanity can use a GPU, run `python3 compare_gpu.py`.
+It runs Sanity with `--device cpu` and with `--device gpu` for MAP, MLE and EAP, on `count_table.tsv` and on the small matrix of `compare_inference.py` (as TSV, as MTX sorted by gene and as MTX sorted by cell, and with a custom variance grid), with `-e 1 -npy`, `-e 1`, `-e 1 -gz` and Bonsai output mode, and compares every output file.
+The identifier files must be identical, and so must the gene variances of MAP and MLE, since a different value means that the GPU selected a different grid point for that gene.
+The gene variance of EAP is the posterior mean over the grid, not a grid point, so it is compared like the other numbers.
+Every other number must agree within a relative or an absolute tolerance of `1e-6` (`--rtol`, `--atol`), and text output may also differ by one in its sixth decimal.
+The script prints the largest differences for each file and exits with 1 if any are beyond the tolerance.
+Without a usable GPU it exits with 77 (skipped).
+`--counts` (with `--mtx-genes` and `--mtx-cells` for MTX input) compares on another count matrix instead, and `--methods` and `--formats` choose the runs.
+
 ## Inference changes
 
 Compile the previous version separately, then run:
@@ -98,7 +111,8 @@ An optional `--candidate` selects a different candidate executable. This checks
 all four variance methods on TSV and fractional MTX inputs, a broad count range,
 empty genes and a custom variance grid.
 Extended text, NPY arrays, Bonsai-mode arrays and identifier order must match
-exactly. Command metadata is excluded because the executable paths differ.
+exactly.
+Both executables run on the CPU, with an empty `CUDA_VISIBLE_DEVICES`, so the comparison stays exact on a machine with a GPU. Command metadata is excluded because the executable paths differ.
 A reference older than 3.0 writes other file names, so the comparison only
 works from 3.0 on. The signal-to-noise changed in 3.1, so against a 3.0.0
 reference the comparison stops at `gene_signal_to_noise`.

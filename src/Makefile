@@ -29,19 +29,40 @@ CFLAGS= -I. -std=c++17 -O3 $(ARCH_FLAG) -flto=auto -fopenmp -fno-math-errno
 LDFLAGS= -lz
 BINDIR := ../bin
 
+# GPU support (see sanity_gpu.hpp) is built when nvcc is found, unless `make GPU=0`. Without it,
+# gpu/batch_fit_stub.cpp stands in and every fit runs on the CPU.
+# CUDA_ARCH chooses the GPU architectures the binary has code for: all-major covers every major architecture of
+# this CUDA version, plus code that the driver compiles for newer GPUs; `make CUDA_ARCH=native` builds only for
+# the GPUs of this machine, which compiles faster. The CUDA runtime is linked statically, so the binary needs only
+# the NVIDIA driver at run time, and runs on the CPU where there is none.
+NVCC ?= $(shell command -v nvcc 2>/dev/null)
+GPU ?= $(if $(NVCC),1,0)
+CUDA_ARCH ?= all-major
+ifeq ($(GPU),1)
+    CUDA_HOME ?= $(abspath $(dir $(NVCC))..)
+    GPU_OBJS := batch_fit.o
+    GPU_LIBS := -L$(CUDA_HOME)/lib64 -lcudart_static -ldl -lrt -lpthread
+    # Without fused multiply-adds the kernels round every operation as written (see gpu/batch_fit.cu).
+    # The CPU build may still fuse some (g++ does with -march=native), so the two can differ in the last bit.
+    NVCCFLAGS = -I. -std=c++17 -O3 -arch=$(CUDA_ARCH) -Wno-deprecated-gpu-targets --fmad=false -ccbin $(CC) -Xcompiler -fno-math-errno
+else
+    GPU_OBJS := batch_fit_stub.o
+    GPU_LIBS :=
+endif
+
 IO := helpers/io
 MATH := helpers/math
 
 SANITY_OBJS := sanity_main.o sanity_options.o sanity_input.o sanity_output.o gene_fit.o fit_frac.o \
-    read_input_files.o gene_sorted_entries.o dense_row_reader.o npy_writer.o FukushimaLambertW.o
+    read_input_files.o gene_sorted_entries.o dense_row_reader.o npy_writer.o FukushimaLambertW.o sanity_gpu.o $(GPU_OBJS)
 
 Sanity: $(SANITY_OBJS) | $(BINDIR)
-	$(CC) $(CFLAGS) -o $(BINDIR)/Sanity $(SANITY_OBJS) $(LDFLAGS)
+	$(CC) $(CFLAGS) -o $(BINDIR)/Sanity $(SANITY_OBJS) $(LDFLAGS) $(GPU_LIBS)
 
 $(BINDIR):
 	mkdir -p $(BINDIR)
 
-sanity_main.o: sanity_main.cpp gene_fit.hpp logging.hpp sanity_options.hpp sanity_input.hpp sanity_output.hpp Version.h $(IO)/read_input_files.hpp $(IO)/dense_row_reader.hpp $(IO)/writer.hpp $(IO)/npy_writer.hpp
+sanity_main.o: sanity_main.cpp gene_fit.hpp logging.hpp sanity_gpu.hpp sanity_options.hpp sanity_input.hpp sanity_output.hpp Version.h $(IO)/read_input_files.hpp $(IO)/dense_row_reader.hpp $(IO)/writer.hpp $(IO)/npy_writer.hpp
 	$(CC) $(CFLAGS) -c sanity_main.cpp
 
 sanity_options.o: sanity_options.cpp sanity_options.hpp gene_fit.hpp logging.hpp
@@ -53,10 +74,19 @@ sanity_input.o: sanity_input.cpp sanity_input.hpp sanity_options.hpp gene_fit.hp
 sanity_output.o: sanity_output.cpp sanity_output.hpp sanity_options.hpp gene_fit.hpp logging.hpp Version.h $(IO)/writer.hpp $(IO)/npy_writer.hpp
 	$(CC) $(CFLAGS) -c sanity_output.cpp
 
-gene_fit.o: gene_fit.cpp gene_fit.hpp fit_frac.hpp
+gene_fit.o: gene_fit.cpp gene_fit.hpp fit_formulae.hpp fit_frac.hpp
 	$(CC) $(CFLAGS) -c gene_fit.cpp
 
-fit_frac.o: fit_frac.cpp fit_frac.hpp $(MATH)/FukushimaLambertW.h
+sanity_gpu.o: sanity_gpu.cpp sanity_gpu.hpp gene_fit.hpp logging.hpp sanity_input.hpp sanity_options.hpp sanity_output.hpp gpu/batch_fit.hpp $(IO)/dense_row_reader.hpp
+	$(CC) $(CFLAGS) -c sanity_gpu.cpp
+
+batch_fit.o: gpu/batch_fit.cu gpu/batch_fit.hpp gene_fit.hpp fit_formulae.hpp
+	$(NVCC) $(NVCCFLAGS) -c gpu/batch_fit.cu -o batch_fit.o
+
+batch_fit_stub.o: gpu/batch_fit_stub.cpp gpu/batch_fit.hpp gene_fit.hpp
+	$(CC) $(CFLAGS) -c gpu/batch_fit_stub.cpp
+
+fit_frac.o: fit_frac.cpp fit_frac.hpp fit_formulae.hpp $(MATH)/FukushimaLambertW.h
 	$(CC) $(CFLAGS) -c fit_frac.cpp
 
 dense_row_reader.o: $(IO)/dense_row_reader.cpp $(IO)/dense_row_reader.hpp $(IO)/read_input_files.hpp $(IO)/gene_sorted_entries.hpp

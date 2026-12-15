@@ -15,8 +15,9 @@
 // Creates the output folder (its parent must exist). Logs the reason and returns false if it cannot.
 bool prepare_output_folder(const SanityOptions &options);
 
-// Writes sanity_command.txt: timestamp, version, method, LTQ estimate, output mode and the command line.
-void write_command_metadata(const SanityOptions &options, int argc, char **argv);
+// Writes sanity_command.txt: timestamp, version, method, LTQ estimate, output mode, the device that fitted the
+// genes (e.g. "CPU") and the command line.
+void write_command_metadata(const SanityOptions &options, const std::string &device, int argc, char **argv);
 
 // One numerical result per gene, each written to its own file. The file name says what the file holds,
 // whatever the run's options; see field_file_name in sanity_output.cpp.
@@ -51,6 +52,9 @@ public:
                  const std::vector<std::string> &cell_names_c, const std::vector<double> &variance_grid_k);
 
     PreparedRow prepare_row(const RowComputation &result, const std::string &gene_name) const;
+
+    // Whether this run has a file for `field`; prepare_row reads only the parts of RowComputation that have one.
+    bool writes(OutputField field) const;
     void write_row(const PreparedRow &row);
 
     // Finishes every file; errors surface here as exceptions rather than in the destructors.
