@@ -1,6 +1,6 @@
 # Bioconda recipe
 
-`meta.yaml` and `build.sh` are the recipe for the `sanity` package on [Bioconda](https://bioconda.github.io).
+`meta.yaml`, `build.sh` and `run_test.sh` are the recipe for the `sanity` package on [Bioconda](https://bioconda.github.io).
 The recipe that Bioconda builds is the copy in `recipes/sanity/` of
 [bioconda/bioconda-recipes](https://github.com/bioconda/bioconda-recipes); this folder is where it is kept and tested.
 The first release it can package is 3.2.0, which has the GPU fit and a Makefile that takes `CXX` and `CXXFLAGS` and has `make install`.
@@ -19,7 +19,7 @@ The first release it can package is 3.2.0, which has the GPU fit and a Makefile 
 1. Tag the release `v3.2.0`, then set the `sha256` of the release tarball in `meta.yaml`
    (`curl -L <url> | sha256sum`); `version` is 3.2.0 already.
 2. Build and test the package on Linux and on macOS (see below).
-3. Copy `meta.yaml` and `build.sh` to `recipes/sanity/` in a fork of bioconda-recipes and open the pull request.
+3. Copy `meta.yaml`, `build.sh` and `run_test.sh` to `recipes/sanity/` in a fork of bioconda-recipes and open the pull request.
    Bioconda pings everyone under `recipe-maintainers` on it, and on every later update of the recipe.
 
 Once the package is on Bioconda, describe installing it in the main [README](../../README.md), which until then
@@ -63,3 +63,7 @@ bioconda-utils build recipes config.yml --packages sanity
 With Docker, add `--docker --mulled-test` to build in Bioconda's own build image and test the package in an
 otherwise empty container, as Bioconda's CI does. On a Mac with Docker this builds the Linux package of the Mac's
 architecture, which is the only way to try linux-aarch64 before the pull request.
+
+That container has only the installed package, not the source: it runs the test commands of `meta.yaml` and not
+`run_test.sh`. A test that needs a file of the source, such as the fit of `tests/count_table.tsv`, therefore
+belongs in `run_test.sh`, which conda-build runs before the container test.
