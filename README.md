@@ -206,8 +206,6 @@ Under Slurm, the visible GPUs are those the job asked for, for example:
 ```
 
 The `-n` CPU threads are shared between the GPUs: they read the counts and prepare the output rows of each batch, while the main thread writes the batches in gene order.
-`auto` also uses GPUs whose double-precision arithmetic is slow, as on most consumer and workstation cards, since these can still be faster than the CPU.
-Use `--device cpu` where the CPU is faster.
 `sanity_command.txt` records what fitted the genes on its `# Device:` line.
 
 ### Agreement with the CPU
@@ -252,9 +250,19 @@ The gene variance of EAP is an average over the grid, so it differs by rounding 
 
 ## Installation
 
-### With conda
+### With conda (Bioconda)
 
 Soon on Bioconda: until then build from source.
+
+The [Bioconda](https://bioconda.github.io) package is for Linux (x86-64 and ARM) and macOS (Intel and Apple Silicon).
+It has `Sanity`, `Sanity_distance` and `Sanity_gene_correlation`, and needs no compiler:
+```
+mamba create -n sanity -c conda-forge -c bioconda sanity
+mamba activate sanity
+Sanity --version
+```
+* The Linux x86-64 package has the GPU fit: it uses an NVIDIA GPU when one is visible and needs only the NVIDIA driver, with no CUDA installation. The other packages fit on the CPU.
+* The x86-64 packages need a CPU with AVX2 (x86-64-v3).
 
 ### From source
 
