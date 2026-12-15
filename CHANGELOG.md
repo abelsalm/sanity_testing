@@ -15,6 +15,11 @@
 - The Makefile takes the compiler from `CXX` (`make CC=...` still works) and adds `CPPFLAGS`, `CXXFLAGS` and `LDFLAGS` after its own flags, as packaging tools expect. A `CXX` in the environment is now used; before, Linux builds always used `g++`.
 - `make` builds the GPU code when `nvcc` is found, for every major GPU architecture (`CUDA_ARCH=all-major`), with the CUDA runtime linked statically; `make GPU=0` builds for the CPU only.
 
+### Fixed
+- With zlib 1.3.2 or later, a gzip file whose last line has no final newline was refused as damaged or incomplete.
+  The reader asked zlib for another line after the end of the file, which zlib 1.3.2 reports as an unexpected end
+  of file. A file that was cut off is still refused.
+
 ## [3.1.0] - 2026-12-08
 ### Changed
 - `gene_signal_to_noise` divides the signal x*_gc - mu_g by the posterior error bar on that deviation instead of

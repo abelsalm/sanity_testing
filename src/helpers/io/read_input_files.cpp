@@ -67,6 +67,12 @@ char *FileReader::getline()
     if (!is_open_flag)
         return nullptr;
 
+    // Once a gzip file has been read to its end, gzgets must not be called again: from zlib 1.3.2 on, a further call
+    // after a last line without a final newline sets the error "unexpected end of file", which read_failed would
+    // report as a damaged file. A file that was cut off has its error set already while its last line is read.
+    if (is_gzipped && gzeof(gz_fp))
+        return nullptr;
+
     if (max_line_length == 0)
     {
         max_line_length = 1024;
