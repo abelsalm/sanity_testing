@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <zlib.h>
 
@@ -57,7 +58,19 @@ public:
     bool seekg(long long offset);
     void close();
     bool gzipped() const;
+    // Whether reading stopped at an error instead of at the end of the file, as it does in a gzip file that was cut off.
+    // getline returns nullptr in both cases.
+    bool read_failed();
 };
+
+// Strict conversions of one field of an input file. They return false, and leave `value` alone, unless the whole
+// field is such a number; spaces around it are ignored. Every reader of indices and counts uses the same rules
+// (these functions, or the cursor-based ones of fast_mtx_reader.hpp and gene_sorted_entries.cpp), so that a file is
+// accepted or rejected whatever reader it goes through.
+// A count: a finite number that is not negative, in decimal or scientific notation. Counts need not be integers.
+bool parse_count_field(std::string_view field, double &value);
+// A 1-based index of a row or a column, or a dimension: an integer of at least `minimum`.
+bool parse_index_field(std::string_view field, long long &value, long long minimum = 1);
 
 // "SI" in the comments is the Supplementary Information of Breda, Zavolan & van Nimwegen, Nat. Biotechnol. 2021.
 // Index letters at the end of a name give what an array runs over: g = genes, c = cells.

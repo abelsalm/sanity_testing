@@ -4,6 +4,11 @@
 #include <chrono>
 #include <omp.h>
 #include <atomic>
+#include <cctype>
+#include <charconv>
+#include <climits>
+#include <cmath>
+#include <cstdint>
 #include <cstring>
 
 
@@ -210,7 +215,84 @@ bool FileReader::gzipped() const
 {
     return is_gzipped;
 }
+
+bool FileReader::read_failed()
+{
+    if (!is_open_flag)
+    {
+        return false;
+    }
+    if (is_gzipped)
+    {
+        int code = Z_OK;
+        gzerror(gz_fp, &code);
+        return code != Z_OK && code != Z_STREAM_END;
+    }
+    return plain_fp != nullptr && ferror(plain_fp) != 0;
+}
 /*** end of FileReader class implementation ***/
+
+
+// Removes the spaces around a field, and one leading plus sign, which std::from_chars does not take.
+static std::string_view number_text(std::string_view field)
+{
+    while (!field.empty() && (field.front() == ' ' || field.front() == '\t' || field.front() == '\r'))
+        field.remove_prefix(1);
+    while (!field.empty() && (field.back() == ' ' || field.back() == '\t' || field.back() == '\r' || field.back() == '\n'))
+        field.remove_suffix(1);
+    if (field.size() > 1 && field.front() == '+' && field[1] != '+' && field[1] != '-')
+        field.remove_prefix(1);
+    return field;
+}
+
+bool parse_count_field(std::string_view field, double &value)
+{
+    field = number_text(field);
+    const char *beginning = field.data();
+    const char *ending = beginning + field.size();
+    if (beginning == ending)
+    {
+        return false;
+    }
+    // Integers up to 2^53 are exact as a double; this is the conversion of dense_row_reader.cpp and
+    // gene_sorted_entries.cpp, so that every reader gives the same value for the same text.
+    std::uint64_t integer = 0;
+    const auto integral = std::from_chars(beginning, ending, integer);
+    double parsed_value = 0.0;
+    if (integral.ec == std::errc{} && integral.ptr == ending && integer <= (std::uint64_t{1} << 53))
+    {
+        parsed_value = static_cast<double>(integer);
+    }
+    else
+    {
+        const auto parsed = std::from_chars(beginning, ending, parsed_value);
+        if (parsed.ec != std::errc{} || parsed.ptr != ending)
+        {
+            return false;
+        }
+    }
+    if (!std::isfinite(parsed_value) || parsed_value < 0)
+    {
+        return false;
+    }
+    value = parsed_value;
+    return true;
+}
+
+bool parse_index_field(std::string_view field, long long &value, long long minimum)
+{
+    field = number_text(field);
+    const char *beginning = field.data();
+    const char *ending = beginning + field.size();
+    long long parsed_value = 0;
+    const auto parsed = std::from_chars(beginning, ending, parsed_value);
+    if (beginning == ending || parsed.ec != std::errc{} || parsed.ptr != ending || parsed_value < minimum)
+    {
+        return false;
+    }
+    value = parsed_value;
+    return true;
+}
 
 
 void index_tsv_counts(std::string in_file,
@@ -273,6 +355,8 @@ void index_tsv_counts(std::string in_file,
 
     // PASS 1: Sequential scan to record all line offsets
     std::vector<long long> line_offsets;
+    std::vector<long long> line_numbers; // The 1-based line of the file of every data row, for error messages.
+    long long line_number = 1;           // The header was line 1.
     int num_fields_first_row = -1;
     num_input_rows = 0;
 
@@ -284,6 +368,7 @@ void index_tsv_counts(std::string in_file,
         {
             break;
         }
+        ++line_number;
         if (!line || line[0] == '\0' || line[0] == '\n')
         {
             continue;
@@ -304,8 +389,15 @@ void index_tsv_counts(std::string in_file,
                 }
             }
             line_offsets.push_back(row_offset);
+            line_numbers.push_back(line_number);
             ++num_input_rows;
         }
+    }
+    // A gzip file that was cut off ends the loop above as the end of a complete file does.
+    if (reader.read_failed())
+    {
+        fprintf(stderr, "Error: reading %s failed after line %lld: the file is damaged or incomplete\n", in_file.c_str(), line_number);
+        exit(EXIT_FAILURE);
     }
     reader.close();
 
@@ -353,8 +445,6 @@ void index_tsv_counts(std::string in_file,
     std::vector<double> input_cell_totals_c(static_cast<size_t>(num_cells), 0.0); // N_c of every cell (SI Eq. 9).
     std::atomic<bool> parse_error(false);
     std::string parse_error_msg;
-    std::string parse_error_line;
-    int parse_error_row = -1;
 
     // The cell totals N_c are summed in input-row order, whatever the number of threads. The counts may be
     // non-integer, and floating-point addition is not associative, so summing per-thread partial totals and merging
@@ -415,10 +505,10 @@ void index_tsv_counts(std::string in_file,
                     for (int c = 0; c < num_cells; ++c)
                     {
                         thread_token = strtok_r(NULL, "\t\r\n", &thread_saveptr);
-                        if (thread_token != NULL)
+                        double value = 0.0;
+                        if (thread_token != NULL && parse_count_field(thread_token, value))
                         {
-                            double value = std::stod(thread_token); /**total count this gene**/
-                            row_sum += value;
+                            row_sum += value; /**total count this gene**/
                             row_values_c[static_cast<std::size_t>(c)] = value;
                         }
                         else
@@ -428,9 +518,16 @@ void index_tsv_counts(std::string in_file,
                                 if (!parse_error.load())
                                 {
                                     parse_error = true;
-                                    parse_error_row = row_idx + 1;
-                                    parse_error_msg = "Error: not enough fields on line number " + std::to_string(parse_error_row) + " in " + in_file;
-                                    parse_error_line = thread_line_copy ? thread_line_copy : "";
+                                    const std::string where = "on line " + std::to_string(line_numbers[row_idx]) + " of " + in_file + " (gene " + gene_id + ")";
+                                    if (thread_token == NULL)
+                                    {
+                                        parse_error_msg = "Error: not enough fields " + where + ": " + std::to_string(c) + " counts for " + std::to_string(num_cells) + " cells";
+                                    }
+                                    else
+                                    {
+                                        parse_error_msg = "Error: the count " + where + ", column " + std::to_string(c + 2) + " (cell " + cell_names_c[static_cast<std::size_t>(c)] +
+                                                          ") is not a finite number of at least 0: '" + std::string(thread_token) + "'";
+                                    }
                                 }
                             }
                             row_parse_failed = true;
@@ -446,9 +543,7 @@ void index_tsv_counts(std::string in_file,
                             if (!parse_error.load())
                             {
                                 parse_error = true;
-                                parse_error_row = row_idx + 1;
-                                parse_error_msg = "Error: too many fields on line number " + std::to_string(parse_error_row) + " in " + in_file;
-                                parse_error_line = thread_line_copy ? thread_line_copy : "";
+                                parse_error_msg = "Error: too many fields on line " + std::to_string(line_numbers[row_idx]) + " of " + in_file + " (gene " + gene_id + "): more than " + std::to_string(num_cells) + " counts";
                             }
                         }
                         row_parse_failed = true;
@@ -489,10 +584,6 @@ void index_tsv_counts(std::string in_file,
     if (parse_error.load())
     {
         fprintf(stderr, "%s\n", parse_error_msg.c_str());
-        if (!parse_error_line.empty())
-        {
-            fprintf(stderr, "--%s--\n", parse_error_line.c_str());
-        }
         exit(EXIT_FAILURE);
     }
 
@@ -517,6 +608,64 @@ void index_tsv_counts(std::string in_file,
     gene_totals_g.assign(kept_gene_totals_g.begin(), kept_gene_totals_g.end());
 }
 
+// Stops Sanity with a message that names the file and the line of an invalid MTX input.
+[[noreturn]] static void mtx_input_error(const std::string &in_file, long long line_number, const std::string &message)
+{
+    fprintf(stderr, "Error on line %lld of MTX file %s: %s\n", line_number, in_file.c_str(), message.c_str());
+    exit(EXIT_FAILURE);
+}
+
+// Checks the first line of an MTX file, the banner "%%MatrixMarket matrix coordinate <integer|real> general"
+// (case does not matter). Returns an empty string for a banner of a file that Sanity can read, and what is wrong
+// with it otherwise. Sanity reads one count per entry of a full matrix, so "pattern" (no values), "complex" and
+// the symmetric forms, of which only one triangle is in the file, are refused instead of misread.
+static std::string mtx_banner_error(const char *line)
+{
+    std::vector<std::string> words;
+    std::string word;
+    for (const char *cursor = line;; ++cursor)
+    {
+        if (*cursor == '\0' || *cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n')
+        {
+            if (!word.empty())
+            {
+                words.push_back(word);
+                word.clear();
+            }
+            if (*cursor == '\0')
+            {
+                break;
+            }
+        }
+        else
+        {
+            word.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*cursor))));
+        }
+    }
+    const std::string expected = "expected \"%%MatrixMarket matrix coordinate integer general\" (or \"real\" instead of \"integer\")";
+    if (words.empty() || words[0] != "%%matrixmarket")
+    {
+        return "the file does not start with an MTX banner; " + expected;
+    }
+    if (words.size() != 5)
+    {
+        return "the MTX banner has " + std::to_string(words.size()) + " words instead of 5; " + expected;
+    }
+    if (words[1] != "matrix" || words[2] != "coordinate")
+    {
+        return "only the MTX coordinate format of a matrix is supported, not \"" + words[1] + " " + words[2] + "\"; " + expected;
+    }
+    if (words[3] != "integer" && words[3] != "real")
+    {
+        return "the MTX field \"" + words[3] + "\" holds no counts; " + expected;
+    }
+    if (words[4] != "general")
+    {
+        return "the MTX symmetry \"" + words[4] + "\" is not supported, since only part of such a matrix is in the file; " + expected;
+    }
+    return "";
+}
+
 // What the serial scan of an MTX file found out about the order of its entries.
 struct MtxScan
 {
@@ -524,7 +673,7 @@ struct MtxScan
     int unsorted_row = -1;             // If not: the (0-based) row of the first entry that is out of order,
     int unsorted_previous_row = -1;    // and the row of the entry before it.
     long long first_entry_offset = -1; // Position in the file of the first line after the line with the dimensions.
-    long long header_entries = -1;     // The number of entries that the header announces, or -1 if it gives none.
+    long long header_entries = -1;     // The number of entries that the header announces.
     long long num_entries = 0;         // The number of entries that were read.
 };
 
@@ -541,53 +690,41 @@ static MtxScan index_mtx_counts_serial(std::string in_file, int &num_input_rows,
         exit(EXIT_FAILURE);
     }
 
-    // Check first line for MTX format - must be "coordinate"
+    // The first line with text must be the banner, and the first line after it that is not a comment the dimensions.
     char *line_buffer = nullptr;
     char *token = NULL;
+    long long line_number = 0; // 1-based line of the file that was read last.
 
-    for (int i = 0; i < 100; ++i)
-    {
-        line_buffer = reader.getline();
-        if (line_buffer == nullptr)
-        {
-            fprintf(stderr, "Error: unable to read from file %s\n", in_file.c_str());
-            exit(EXIT_FAILURE);
-        }
-        else if (line_buffer[0] == '\0')
-        {
-            continue;
-        }
-        else if (i > 99)
-        {
-            fprintf(stderr, "Error: no valid MTX header found in first 100 lines of %s\n", in_file.c_str());
-            exit(EXIT_FAILURE);
-        }
-        else
-        {
-            if (line_buffer[0] == '%')
-            {
-                token = strtok(line_buffer, " ");
-                token = strtok(NULL, " ");
-                token = strtok(NULL, " ");
-                if (std::string(token) != "coordinate")
-                {
-                    fprintf(stderr, "Error: only MTX coordinate format is supported in %s\n", in_file.c_str());
-                    exit(EXIT_FAILURE);
-                }
-                break;
-            }
-        }
-    }
-
-    // Read header: first non-comment line contains N_rows C and (ignored third value)
     while (true)
     {
         line_buffer = reader.getline();
         if (line_buffer == nullptr)
         {
-            fprintf(stderr, "Error: no valid header found in %s\n", in_file.c_str());
+            fprintf(stderr, "Error: no MTX banner found in %s: the file is empty or cannot be read\n", in_file.c_str());
             exit(EXIT_FAILURE);
         }
+        ++line_number;
+        if (line_buffer[0] != '\0')
+        {
+            break;
+        }
+    }
+    const std::string banner_error = mtx_banner_error(line_buffer);
+    if (!banner_error.empty())
+    {
+        mtx_input_error(in_file, line_number, banner_error);
+    }
+
+    // Read header: first non-comment line contains N_rows C and, optionally, the number of entries
+    while (true)
+    {
+        line_buffer = reader.getline();
+        if (line_buffer == nullptr)
+        {
+            fprintf(stderr, "Error: no line with the dimensions found in MTX file %s\n", in_file.c_str());
+            exit(EXIT_FAILURE);
+        }
+        ++line_number;
 
         if (line_buffer[0] == '\0' || line_buffer[0] == '\n' || line_buffer[0] == '%')
         {
@@ -595,17 +732,30 @@ static MtxScan index_mtx_counts_serial(std::string in_file, int &num_input_rows,
         }
         else
         {
-            token = strtok(line_buffer, " ");
+            long long rows = 0, columns = 0;
+            token = strtok(line_buffer, " \t\r\n");
             // Highest number of genes expressed and not
-            num_input_rows = std::stoi(token);
-            token = strtok(NULL, " \t");
+            if (token == NULL || !parse_index_field(token, rows) || rows > INT_MAX)
+            {
+                mtx_input_error(in_file, line_number, "the number of rows (genes) on the line with the dimensions is not a positive integer: '" + std::string(token ? token : "") + "'");
+            }
+            token = strtok(NULL, " \t\r\n");
             // Number of cells
-            num_cells = std::stoi(token);
+            if (token == NULL || !parse_index_field(token, columns) || columns > INT_MAX)
+            {
+                mtx_input_error(in_file, line_number, "the number of columns (cells) on the line with the dimensions is missing or not a positive integer: '" + std::string(token ? token : "") + "'");
+            }
+            num_input_rows = static_cast<int>(rows);
+            num_cells = static_cast<int>(columns);
             // Number of entries
             token = strtok(NULL, " \t\r\n");
-            if (token != NULL)
+            if (token == NULL || !parse_index_field(token, scan.header_entries, 0))
             {
-                scan.header_entries = std::stoll(token);
+                mtx_input_error(in_file, line_number, "the number of entries on the line with the dimensions is missing or not an integer: '" + std::string(token ? token : "") + "'");
+            }
+            if (strtok(NULL, " \t\r\n") != NULL)
+            {
+                mtx_input_error(in_file, line_number, "the line with the dimensions has more than three fields");
             }
             scan.first_entry_offset = reader.tellg();
             break;
@@ -636,6 +786,7 @@ static MtxScan index_mtx_counts_serial(std::string in_file, int &num_input_rows,
         {
             break;
         }
+        ++line_number;
         if (line_buffer[0] == '\0' || line_buffer[0] == '\n' || line_buffer[0] == '%')
         {
             continue;
@@ -647,31 +798,44 @@ static MtxScan index_mtx_counts_serial(std::string in_file, int &num_input_rows,
         {
             continue;
         }
-        row_index = std::stoi(token) - 1;
+        long long row_number = 0, cell_number = 0; // 1-based, as in the file.
+        if (!parse_index_field(token, row_number))
+        {
+            mtx_input_error(in_file, line_number, "the row (gene) index is not a positive integer: '" + std::string(token) + "'");
+        }
+        if (row_number > num_input_rows)
+        {
+            mtx_input_error(in_file, line_number, "the row (gene) index " + std::to_string(row_number) + " is above the " + std::to_string(num_input_rows) + " rows of the dimensions");
+        }
+        row_index = static_cast<int>(row_number - 1);
 
         token = strtok(NULL, " \t\r\n");
         if (token == NULL)
         {
-            fprintf(stderr, "Error: missing cell index for gene %d in MTX file %s\n", row_index + 1, in_file.c_str());
-            reader.close();
-            exit(EXIT_FAILURE);
+            mtx_input_error(in_file, line_number, "the entry has no column (cell) index");
         }
-        cell_index = std::stoi(token) - 1;
+        if (!parse_index_field(token, cell_number))
+        {
+            mtx_input_error(in_file, line_number, "the column (cell) index is not a positive integer: '" + std::string(token) + "'");
+        }
+        if (cell_number > num_cells)
+        {
+            mtx_input_error(in_file, line_number, "the column (cell) index " + std::to_string(cell_number) + " is above the " + std::to_string(num_cells) + " columns of the dimensions");
+        }
+        cell_index = static_cast<int>(cell_number - 1);
 
         token = strtok(NULL, " \t\r\n");
         if (token == NULL)
         {
-            fprintf(stderr, "Error: missing count for gene %d cell %d in MTX file %s\n", row_index + 1, cell_index + 1, in_file.c_str());
-            reader.close();
-            exit(EXIT_FAILURE);
+            mtx_input_error(in_file, line_number, "the entry has no count");
         }
-        count = std::stod(token);
-
-        if (row_index < 0 || row_index >= num_input_rows)
+        if (!parse_count_field(token, count))
         {
-            fprintf(stderr, "Error: gene index %d out of range in MTX file %s\n", row_index + 1, in_file.c_str());
-            reader.close();
-            exit(EXIT_FAILURE);
+            mtx_input_error(in_file, line_number, "the count is not a finite number of at least 0: '" + std::string(token) + "'");
+        }
+        if (strtok(NULL, " \t\r\n") != NULL)
+        {
+            mtx_input_error(in_file, line_number, "the entry has more than three fields");
         }
 
         // Sorted-by-row check: smaller row index cannot follow larger. The scan goes on if it does, since the
@@ -684,13 +848,6 @@ static MtxScan index_mtx_counts_serial(std::string in_file, int &num_input_rows,
         }
         last_row_index = row_index;
         scan.num_entries++;
-
-        if (cell_index < 0 || cell_index >= num_cells)
-        {
-            fprintf(stderr, "Error: cell index %d out of range in MTX file %s\n", cell_index + 1, in_file.c_str());
-            reader.close();
-            exit(EXIT_FAILURE);
-        }
 
         if (!expressed_genes[row_index])
         {
@@ -707,7 +864,19 @@ static MtxScan index_mtx_counts_serial(std::string in_file, int &num_input_rows,
         input_gene_totals_g[row_index] += count;
         input_cell_totals_c[static_cast<std::size_t>(cell_index)] += count;
     }
+    // A gzip file that was cut off ends the loop above as the end of a complete file does.
+    if (reader.read_failed())
+    {
+        fprintf(stderr, "Error: reading MTX file %s failed after line %lld: the file is damaged or incomplete\n", in_file.c_str(), line_number);
+        exit(EXIT_FAILURE);
+    }
     reader.close();
+    // A file with fewer or more entries than its header announces is incomplete or damaged, whatever its order.
+    if (scan.header_entries != scan.num_entries)
+    {
+        fprintf(stderr, "Error: MTX file %s holds %lld entries, while its header announces %lld\n", in_file.c_str(), scan.num_entries, scan.header_entries);
+        exit(EXIT_FAILURE);
+    }
 
     // Build gene_idx map, mtx_rows blocks and totals n (only for non-zero genes)
     mtx_rows_g.clear();
@@ -741,6 +910,7 @@ void index_mtx_counts(std::string in_file, int &num_input_rows, int &num_genes, 
     sorted_entries.reset();
     const bool gzip_input = in_file.size() >= 3 && in_file.substr(in_file.size() - 3) == ".gz";
     bool fast_complete = false;
+    std::string fast_failure; // What the parallel reader found wrong with the input, if anything.
     int actual_threads = 1;
     if (!gzip_input)
     {
@@ -758,8 +928,9 @@ void index_mtx_counts(std::string in_file, int &num_input_rows, int &num_genes, 
         }
         catch (const std::exception &failure)
         {
-            fprintf(stderr, "Error reading MTX input %s: %s\n", in_file.c_str(), failure.what());
-            exit(EXIT_FAILURE);
+            // The parallel reader does not know on which line it is. The serial scan below applies the same rules
+            // and stops with the line of the first error.
+            fast_failure = failure.what();
         }
     }
     else
@@ -770,16 +941,16 @@ void index_mtx_counts(std::string in_file, int &num_input_rows, int &num_genes, 
     if (!fast_complete)
     {
         const MtxScan scan = index_mtx_counts_serial(in_file, num_input_rows, num_genes, num_cells, row_to_gene, mtx_rows_g, cell_totals_c, gene_totals_g);
+        if (!fast_failure.empty())
+        {
+            fprintf(stderr, "Error reading MTX input %s: %s\n", in_file.c_str(), fast_failure.c_str());
+            exit(EXIT_FAILURE);
+        }
         actual_threads = 1;
         if (!scan.sorted_by_row)
         {
             // Sanity reads the entries of one gene at a time, so they have to be contiguous. Here they are not, so
             // they are first sorted by gene into a temporary file, using a fixed amount of memory.
-            if (scan.header_entries >= 0 && scan.header_entries != scan.num_entries)
-            {
-                fprintf(stderr, "Error: MTX file %s holds %lld entries, while its header announces %lld\n", in_file.c_str(), scan.num_entries, scan.header_entries);
-                exit(EXIT_FAILURE);
-            }
             const auto sort_started = std::chrono::steady_clock::now();
             // The temporary file takes 16 bytes per entry while it is sorted, and 12 bytes per entry after that.
             const double megabytes_per_byte = static_cast<double>(scan.num_entries) / (1024.0 * 1024.0);

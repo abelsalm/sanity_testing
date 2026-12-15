@@ -20,6 +20,20 @@
   of computing a ratio from the posterior LTQs and their error bars. For `Sanity_distance` this replaces its own
   ratio (the sample variance of the deviations over the mean squared error bar), so both tools now select the
   same genes at the same cut-off. An output folder written by 3.0.0 holds the previous definition of the file.
+- Every reader of counts applies the same rules to the text of a number, so that a file is accepted or rejected
+  whatever reader it goes through. Before, TSV and gzip input took `4abc` as 4 and `0x10` as 16, and took negative
+  counts and `nan` up to the fit, which then aborted. A count must be a finite number of at least 0, in decimal or
+  scientific notation; spaces around a field of a TSV file are still ignored.
+- An error in the input names the file and the line, and for TSV input the gene and the cell. Before, several of
+  them ended Sanity with an uncaught exception (`stoi`, `basic_string: construction from null is not valid`).
+- The first line of an MTX file must be the banner `%%MatrixMarket matrix coordinate <integer|real> general`
+  (case does not matter). Files with the field `pattern` or `complex` or a symmetry other than `general` are
+  refused; a `symmetric` file was read as if it held the full matrix. A file without a banner is refused too.
+- The line with the dimensions of an MTX file must hold the numbers of rows, columns and entries, and nothing else.
+  Gzip input was accepted without the number of entries, with `3.5` columns, or with further fields.
+- The number of entries of an MTX file is compared with the announced one for every file. Before, a gzip file or a
+  file with fractional counts that was sorted by gene was accepted with fewer or more entries.
+- A gzip file that was cut off is an error, also when the text read so far ends with a complete line.
 
 ## [3.0.0] - 2026-11-29
 ### Changed

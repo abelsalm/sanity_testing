@@ -48,6 +48,17 @@ the temporary file with the sorted entries, the offsets into it and the totals,
 for chunks of one entry, chunks that end inside a gene and the default chunk. It compiles a small test driver using `CXX` (default `g++`),
 requires NumPy and removes its temporary files automatically.
 
+## Invalid input
+
+After compiling, run `python3 compare_invalid_input.py`. It gives Sanity MTX and
+TSV files that are invalid (banner, dimensions, indices, counts, number of
+entries, number of fields) or cut off, as plain text and as gzip and with 1 and
+4 threads, and checks that Sanity stops with exit status 1 and a message that
+names the file, the line and what is wrong. It also checks that unusual valid
+files (banner in another case, CRLF, plus signs, spaces around TSV fields, no
+final newline) give the same output as the plain file. It requires NumPy and
+removes its temporary files.
+
 ## Per-gene input rows
 
 Run `python3 compare_rows.py` to check exact counts for integer/fractional MTX,
