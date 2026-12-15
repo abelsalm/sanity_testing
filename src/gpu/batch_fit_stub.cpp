@@ -34,7 +34,12 @@ void BatchFitter::fit_variance_grid(const double *, const double *, int, double 
     throw std::logic_error("This Sanity was built without GPU support");
 }
 
-void BatchFitter::estimate_at_selected_variance(const std::vector<int> &, const std::vector<double> &,
+void BatchFitter::fit_at_gene_variance(const std::vector<double> &, const std::vector<double> &, std::vector<double> &)
+{
+    throw std::logic_error("This Sanity was built without GPU support");
+}
+
+void BatchFitter::estimate_at_selected_variance(const std::vector<double> &, const std::vector<double> &,
                                                 std::vector<double> &, std::vector<double> &, std::vector<double> &)
 {
     throw std::logic_error("This Sanity was built without GPU support");

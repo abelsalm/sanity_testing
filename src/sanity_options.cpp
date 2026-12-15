@@ -285,7 +285,7 @@ ParseResult parse_options(int argc, char **argv, SanityOptions &options)
             ltq_estimate_str = "measured";
     }
     if (variance_method_str.empty())
-        variance_method_str = "MAP";
+        variance_method_str = "EAP";
     if (ltq_estimate_str.empty())
         ltq_estimate_str = "posterior";
     if (!parse_variance_method(variance_method_str, options.variance_method))
@@ -330,7 +330,7 @@ void show_usage()
               << "\t-vmin,--variance_min\tMinimal value of variance in log transcription quotient (default: 0.001)\n"
               << "\t-vmax,--variance_max\tMaximal value of variance in log transcription quotient (default: 50)\n"
               << "\t-nbin,--number_of_variance_bins\tNumber of bins for the variance in log transcription quotient  (default: 160)\n"
-              << "\t-v_m,--v_method\t\tOption to specify the method for variance estimation (default: MAP, choice: MAP, EAP, MLE, MARG)\n"
+              << "\t-v_m,--v_method\t\tOption to specify the method for variance estimation (default: EAP, choice: EAP, MAP, MLE, MARG)\n"
               << "\t--device\t\tWhere to fit the genes: auto (the GPUs given to this process if they can be used, otherwise the CPU; default), cpu, or gpu (stop with an error if no GPU can be used). MARG always runs on the CPU\n"
               << "\t--batch-genes\t\tNumber of genes fitted together on each GPU (default: 256)\n";
 }

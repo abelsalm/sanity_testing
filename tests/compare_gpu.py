@@ -1,8 +1,10 @@
 """Compare Sanity's GPU fit with its CPU fit on the same input.
 
 Sanity runs with --device cpu and with --device gpu for MAP, MLE and EAP, with each output format.
-The identifier files must be identical, and so must the gene variances: they are grid points, so a different value
-means that the GPU selected a different grid point for that gene.
+The identifier files must be identical, and so must the gene variances of MAP and MLE: they are grid points, so a
+different value means that the GPU selected a different grid point for that gene.
+The gene variance of EAP is the posterior mean over the grid, which lies between grid points, so it is compared like
+the other numbers.
 Every other number must agree within a relative tolerance or an absolute one (both 1e-6 by default), and text output
 may also differ by one in its sixth decimal.
 The script prints the largest differences, exits with 1 if anything differs, and exits with 77 if Sanity cannot use a
@@ -94,6 +96,9 @@ class Comparison:
             print(f"  ok   {message}")
 
     def directories(self, cpu, gpu):
+        # MAP and MLE report a grid point as the gene variance; EAP (also the method of Bonsai mode) and MARG do not.
+        command_lines = (cpu/"sanity_command.txt").read_text().splitlines()
+        on_grid = any(line.strip() in ("# Method: MAP", "# Method: MLE") for line in command_lines)
         names = {p.name for p in cpu.iterdir()} - {"sanity_command.txt"}
         if names != {p.name for p in gpu.iterdir()} - {"sanity_command.txt"}:
             return self.fail(f"different files: CPU {sorted(names)}, GPU {sorted(p.name for p in gpu.iterdir())}")
@@ -107,7 +112,7 @@ class Comparison:
                 b = np.load(gpu/name, mmap_mode="r", allow_pickle=False)
                 if a.dtype != b.dtype or a.shape != b.shape:
                     self.fail(f"{name}: {a.dtype}{a.shape} on the CPU, {b.dtype}{b.shape} on the GPU")
-                elif name == "gene_variances.npy":
+                elif name == "gene_variances.npy" and on_grid:
                     self.grid_points(name, a.ravel(), b.ravel())
                 else:
                     rows = max(1, 2**24 // max(1, a.size // max(1, a.shape[0])))
@@ -116,7 +121,7 @@ class Comparison:
                 (a, a_labels), (b, b_labels) = text_values(cpu/name), text_values(gpu/name)
                 if a_labels != b_labels or a.size != b.size:
                     self.fail(f"{name}: names, headers or the number of values differ")
-                elif name.startswith("gene_variances.txt"):
+                elif name.startswith("gene_variances.txt") and on_grid:
                     self.grid_points(name, a, b)
                 else:
                     self.numbers(name, [(a, b)], slack=1.000001e-6)
