@@ -452,7 +452,7 @@ void index_tsv_counts(std::string in_file,
     // Each thread parses its rows into a buffer in parallel; only the addition into N_c runs in the ordered block.
     #pragma omp parallel num_threads(num_threads)
     {
-        std::vector<double> row_values_c(static_cast<size_t>(num_cells), 0.0); // n_c of the row this thread parsed.
+        std::vector<double> row_values_c(static_cast<size_t>(num_cells), 0.0); // n_gc of the row this thread parsed.
 
         // Each thread opens its own FileReader instance once and reuses it
         FileReader thread_reader(in_file);

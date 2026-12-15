@@ -2,20 +2,20 @@
 
 "SI" is the Supplementary Information of Breda, Zavolan & van Nimwegen, Nat. Biotechnol. 2021.
 
-The notation is that of the comments in src/gene_fit.cpp: n_c and N_g the counts of the gene in cell c and in total,
-x*_c the posterior LTQ and x_bar* its mean over the cells, v the gene variance, f*_c the expected fraction of the
-counts, q = -bar(log(f*/N)), epsilon_c^2 and epsilon_xbar^2 the posterior variances of x_c and of the mean LTQ,
-epsilon_c|mu^2 the posterior variance of x_c with the prior mean fixed, x^m_c and sigma_c^2 the measured LTQ and its
-variance, s_c = x_c - x_bar the signal and epsilon_s_c^2 its posterior variance, v_k and p_k the grid and its posterior.
+The notation is that of the comments in src/gene_fit.cpp: n_gc and N_g the counts of the gene in cell c and in total,
+x*_gc the posterior LTQ and x_bar*_g its mean over the cells, v_g the gene variance, f*_gc the expected fraction of the
+counts, q_g = -bar(log(f*_gc/N_c)), epsilon_gc^2 and epsilon_xbar_g^2 the posterior variances of x_gc and of the mean LTQ,
+epsilon_gc|mu^2 the posterior variance of x_gc with the prior mean fixed, x^m_gc and sigma_gc^2 the measured LTQ and its
+variance, s_gc = x_gc - x_bar_g the signal and epsilon_s_gc^2 its posterior variance, v_k and p_gk the grid and its posterior.
 
-For every gene of a small count matrix this script solves q at every grid point by bisection (with its own Lambert W
-iteration), computes the log likelihood log P(n|N; v) with the actual mean x_bar*, the estimates at the selected gene
+For every gene of a small count matrix this script solves q_g at every grid point by bisection (with its own Lambert W
+iteration), computes the log likelihood log P(n_g|N; v_g) with the actual mean x_bar*_g, the estimates at the selected gene
 variance (the posterior LTQs, their variances, the mean LTQ and its variance, the measured LTQs and their variances) and
 the MARG averages over the grid, and compares them with the -e 1 -npy output of the Sanity binary for all four variance
-methods. It also checks the identities the fit relies on: sum_c f*_c = 1, x_bar* = log(N_g) - q, the closed-form
-posterior variances against the diagonal of the numerically inverted precision matrix M, the closed-form covariance and
-the variance of the mean LTQ against the full inverse, the variance of the signal s_c = x_c - x_bar (the noise of the
-signal-to-noise) against the same inverse with the mean projected out, and that log P(n|N; v) equals the SI's L(v) up
+methods. It also checks the identities the fit relies on: sum_c f*_gc = 1, x_bar*_g = log(N_g) - q_g, the closed-form
+posterior variances against the diagonal of the numerically inverted precision matrix M_g, the closed-form covariance and
+the variance of the mean LTQ against the full inverse, the variance of the signal s_gc = x_gc - x_bar_g (the noise of the
+signal-to-noise) against the same inverse with the mean projected out, and that log P(n_g|N; v_g) equals the SI's L(v_g) up
 to a constant over the grid.
 
 Usage: python3 compare_numpy_fit.py [--sanity ../bin/Sanity] [--counts matrix.tsv] [--keep]
@@ -49,12 +49,12 @@ def lambert_w_of_exp(s):
 
 
 def fractions_at(q, counts, N_g, v, log_N):
-    """The fractions f_c(q) at the posterior optimum for a given q, with q = -bar(log(f*/N)) enforced by the caller through sum_c f_c(q) = 1."""
+    """The fractions f_gc(q_g) at the posterior optimum for a given q_g, with q_g = -bar(log(f*_gc/N_c)) enforced by the caller through sum_c f_gc(q_g) = 1."""
     return lambert_w_of_exp(np.log(N_g * v) + counts * v + log_N - q) / (N_g * v)
 
 
 def solve_q(counts, N_g, v, log_N, sum_N):
-    """q at one v by bisection on R(q) = 1 - sum_c f_c(q), which increases with q."""
+    """q_g at one v_g by bisection on R(q_g) = 1 - sum_c f_gc(q_g), which increases with q_g."""
     residual = lambda q: 1.0 - fractions_at(q, counts, N_g, v, log_N).sum()
     lo = hi = np.log(sum_N) + 0.5 * v
     step = max(0.5 * v, 1.0)
@@ -77,19 +77,19 @@ def solve_q(counts, N_g, v, log_N, sum_N):
 
 
 def log_likelihood(counts, N_g, v, log_N, f):
-    """log P(n|N; v): the log posterior L(x*|v) at the optimum x*_c minus half the log determinant of its precision matrix M."""
+    """log P(n_g|N; v_g): the log posterior L(x*_g|v_g) at the optimum x*_gc minus half the log determinant of its precision matrix M_g."""
     C = counts.size
-    x = np.log(f) + np.log(N_g) - log_N                             # x*_c, the posterior LTQ
+    x = np.log(f) + np.log(N_g) - log_N                             # x*_gc, the posterior LTQ
     deviation = x - x.mean()
     log_posterior = (-0.5 * (C - 1) * np.log(v) + (counts * x).sum() - (N_g * f).sum()
-                     - (deviation ** 2).sum() / (2 * v))             # L(x*|v), with the actual mean x_bar*
+                     - (deviation ** 2).sum() / (2 * v))             # L(x*_g|v_g), with the actual mean x_bar*_g
     nfv = N_g * f * v
-    log_det = -C * np.log(v) + np.log1p(nfv).sum() + np.log((nfv / (nfv + 1)).mean())  # log det(M)
-    return log_posterior - 0.5 * log_det                            # log P(n|N; v)
+    log_det = -C * np.log(v) + np.log1p(nfv).sum() + np.log((nfv / (nfv + 1)).mean())  # log det(M_g)
+    return log_posterior - 0.5 * log_det                            # log P(n_g|N; v_g)
 
 
 def log_likelihood_si(counts, N_g, v, log_N, f, q):
-    """The log likelihood L(v) of the SI (Eqs. 20, 32, 33 without the C log(n_g) constant), for the equivalence check."""
+    """The log likelihood L(v_g) of the SI (Eqs. 20, 32, 33 without the C log(n_g) constant), for the equivalence check."""
     C = counts.size
     delta = np.log(f) - log_N + q
     L = -0.5 * C * np.log(v) + (counts * delta - delta ** 2 / (2 * v)).sum() - N_g * q
@@ -99,34 +99,34 @@ def log_likelihood_si(counts, N_g, v, log_N, f, q):
 
 
 def estimates_at(counts, N_g, v, log_N, f):
-    """Everything the fit reports at one v: x*_c, epsilon_c^2, x^m_c, sigma_c^2, x_bar* and epsilon_xbar^2."""
+    """Everything the fit reports at one v_g: x*_gc, epsilon_gc^2, x^m_gc, sigma_gc^2, x_bar*_g and epsilon_xbar_g^2."""
     C = counts.size
-    x = np.log(f) + np.log(N_g) - log_N                # x*_c, the posterior LTQ
-    x_bar = x.mean()                                   # x_bar*, the mean LTQ
-    eps_sq_given_mu = v / (N_g * f * v + 1)            # epsilon_c|mu^2, the posterior variance with the prior mean fixed
-    mean_eps_sq_given_mu = eps_sq_given_mu.mean()      # bar(epsilon_c|mu^2)
-    # epsilon_c^2, the posterior variance, uncertainty of the mean included.
+    x = np.log(f) + np.log(N_g) - log_N                # x*_gc, the posterior LTQ
+    x_bar = x.mean()                                   # x_bar*_g, the mean LTQ
+    eps_sq_given_mu = v / (N_g * f * v + 1)            # epsilon_gc|mu^2, the posterior variance with the prior mean fixed
+    mean_eps_sq_given_mu = eps_sq_given_mu.mean()      # bar(epsilon_gc|mu^2)
+    # epsilon_gc^2, the posterior variance, uncertainty of the mean included.
     eps_sq = eps_sq_given_mu + eps_sq_given_mu ** 2 / (C * (v - mean_eps_sq_given_mu))
-    eps_xbar_sq = (mean_eps_sq_given_mu / C) / (1 - mean_eps_sq_given_mu / v)  # epsilon_xbar^2, the variance of the mean LTQ
-    x_m = x + (x - x_bar) / (N_g * f * v)              # x^m_c, the measured LTQ: the prior divided out
-    sigma_sq = 1 / (N_g * f)                           # sigma_c^2, its variance
-    # The noise of the signal-to-noise: epsilon_s_c^2, the posterior variance of the signal s_c = x_c - x_bar, from its
-    # three terms <(x_c - x*_c)^2> + <(x_bar - x_bar*)^2> - 2 <(x_c - x*_c)(x_bar - x_bar*)>, with the last expectation
-    # the mean of a row of the covariance matrix K. Sanity uses a closed form in epsilon_c|mu^2 / v instead.
+    eps_xbar_sq = (mean_eps_sq_given_mu / C) / (1 - mean_eps_sq_given_mu / v)  # epsilon_xbar_g^2, the variance of the mean LTQ
+    x_m = x + (x - x_bar) / (N_g * f * v)              # x^m_gc, the measured LTQ: the prior divided out
+    sigma_sq = 1 / (N_g * f)                           # sigma_gc^2, its variance
+    # The noise of the signal-to-noise: epsilon_s_gc^2, the posterior variance of the signal s_gc = x_gc - x_bar_g, from its
+    # three terms <(x_gc - x*_gc)^2> + <(x_bar_g - x_bar*_g)^2> - 2 <(x_gc - x*_gc)(x_bar_g - x_bar*_g)>, with the last expectation
+    # the mean of a row of the covariance matrix K_g. Sanity uses a closed form in epsilon_gc|mu^2 / v_g instead.
     cov_with_mean = eps_sq_given_mu * v / (C * (v - mean_eps_sq_given_mu))
     eps_s_sq = eps_sq + eps_xbar_sq - 2 * cov_with_mean
-    signal = x - x_bar                                 # s*_c, the estimated signal
+    signal = x - x_bar                                 # s*_gc, the estimated signal
     return dict(x=x, eps_sq=eps_sq, x_m=x_m, sigma_sq=sigma_sq, x_bar=x_bar, eps_xbar_sq=eps_xbar_sq, eps_sq_given_mu=eps_sq_given_mu,
                 signal=signal, eps_s_sq=eps_s_sq, snr=signal_to_noise(signal, eps_s_sq))
 
 
 def signal_to_noise(signal, eps_s_sq):
-    """SNR: the root mean square over the cells of the signal s*_c (the deviation from the mean LTQ) in units of its posterior error bar epsilon_s_c."""
+    """SNR_g: the root mean square over the cells of the signal s*_gc (the deviation from the mean LTQ) in units of its posterior error bar epsilon_s_gc."""
     return np.sqrt(np.mean(signal ** 2 / eps_s_sq))
 
 
 def precision_matrix(N_g, v, f):
-    """M, the precision matrix of the posterior over the cells."""
+    """M_g, the precision matrix of the posterior over the cells."""
     C = f.size
     return np.diag(N_g * f + 1 / v) - 1 / (C * v)
 
@@ -171,7 +171,7 @@ def fit_gene(counts, log_N, sum_N, grid, method):
     elif method == "MAP":
         k = int(np.argmax(p_k / grid))
     elif method == "EAP":
-        # v* = <v> = sum_k p_k v_k lies between two grid points, so q is solved once more, at v*.
+        # v*_g = <v_g> = sum_k p_gk v_k lies between two grid points, so q_g is solved once more, at v*_g.
         v = (p_k * grid).sum()
         f = fractions_at(solve_q(counts, N_g, v, log_N, sum_N), counts, N_g, v, log_N)
         est = estimates_at(counts, N_g, v, log_N, f)
@@ -191,33 +191,33 @@ def fit_gene(counts, log_N, sum_N, grid, method):
 # ----------------------------------------------------------------------------------------------------------------------
 
 def check_identities(counts, log_N, sum_N, grid, report):
-    """The identities of the fit at the MAP grid point of one gene, and the equivalence with the SI's L(v) over the grid."""
+    """The identities of the fit at the MAP grid point of one gene, and the equivalence with the SI's L(v_g) over the grid."""
     N_g = counts.sum()
     C = counts.size
     est = fit_gene(counts, log_N, sum_N, grid, "MAP")
     v, f, q = est["v"], est["f"], est["q_k"][est["k"]]
     report("sum_c f*_c - 1", abs(f.sum() - 1), 1e-12)
     report("x_bar* - (log N_g - q)", abs(est["x_bar"] - (np.log(N_g) - q)), 1e-12)
-    # The condition for the optimum: x*_c - x_bar* = v (n_c - N_g f*_c).
+    # The condition for the optimum: x*_gc - x_bar*_g = v_g (n_gc - N_g f*_gc).
     report("optimum condition residual", np.abs((est["x"] - est["x_bar"]) - v * (counts - N_g * f)).max(), 1e-9)
-    # The closed-form covariance K, posterior variances epsilon_c^2 and variance of the mean epsilon_xbar^2 against the inverse of M; the tolerance allows for the conditioning of a C x C inverse.
+    # The closed-form covariance K_g, posterior variances epsilon_gc^2 and variance of the mean epsilon_xbar_g^2 against the inverse of M_g; the tolerance allows for the conditioning of a C x C inverse.
     cov = np.linalg.inv(precision_matrix(N_g, v, f))
     eps_sq_given_mu = est["eps_sq_given_mu"]
     cov_closed = np.diag(eps_sq_given_mu) + np.outer(eps_sq_given_mu, eps_sq_given_mu) / (C * (v - eps_sq_given_mu.mean()))
     report("covariance vs inv(M), max abs", np.abs(cov - cov_closed).max(), 1e-8 * np.abs(cov).max())
     report("posterior variance vs diag inv(M), rel", (np.abs(np.diag(cov) - est["eps_sq"]) / np.diag(cov)).max(), 1e-8)
     report("variance of mean vs mean of inv(M), rel", abs(cov.sum() / C ** 2 - est["eps_xbar_sq"]) / est["eps_xbar_sq"], 1e-8)
-    # epsilon_s_c^2, the variance of the signal s_c = x_c - x_bar: the diagonal of the covariance matrix with the mean over the cells projected out.
+    # epsilon_s_gc^2, the variance of the signal s_gc = x_gc - x_bar_g: the diagonal of the covariance matrix with the mean over the cells projected out.
     centring = np.eye(C) - 1.0 / C
     signal_cov = centring @ cov @ centring
     report("signal variance vs centred inv(M), rel", (np.abs(np.diag(signal_cov) - est["eps_s_sq"]) / np.diag(signal_cov)).max(), 1e-8)
-    # The same variance in the shrinkage 1 - epsilon_c|mu^2 / v, the form Sanity computes.
+    # The same variance in the shrinkage 1 - epsilon_gc|mu^2 / v_g, the form Sanity computes.
     shrinkage = 1 - eps_sq_given_mu / v
     eps_s_sq_shrinkage = v * (1 - shrinkage) - (v / C) * (1 - shrinkage ** 2 / shrinkage.mean())
     report("signal variance, shrinkage form, rel", (np.abs(eps_s_sq_shrinkage - est["eps_s_sq"]) / est["eps_s_sq"]).max(), 1e-8)
-    # The variance of the signal is positive and below v (1 - 1/C) for every cell.
+    # The variance of the signal is positive and below v_g (1 - 1/C) for every cell.
     report("signal variance outside (0, v)", float(np.sum((est["eps_s_sq"] <= 0) | (est["eps_s_sq"] >= v))), 0.0)
-    # log P(n|N; v_k) minus the SI's L(v_k) is constant over the grid.
+    # log P(n_g|N; v_k) minus the SI's L(v_k) is constant over the grid.
     diff = []
     for k, vk in enumerate(grid):
         fk = fractions_at(est["q_k"][k], counts, N_g, vk, log_N)
@@ -336,7 +336,7 @@ def main():
             if kind == "sqrt":
                 expected = np.sqrt(expected)
             expected = expected.reshape(sanity.shape)
-            # x^m divides by N_g f* v, which amplifies the difference between the two solvers of q; measure it relative.
+            # x^m divides by N_g f* v_g, which amplifies the difference between the two solvers of q_g; measure it relative.
             # The per-cell matrices and the likelihood table are float32 on disk, the per-gene vectors float64.
             scale = 1.0 + np.abs(expected)
             tolerance = 1e-6 if sanity.dtype == np.float32 else 1e-7

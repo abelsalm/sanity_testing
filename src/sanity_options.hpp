@@ -8,8 +8,8 @@
 // Which LTQ estimates the per-cell output holds (--ltq-estimate); -e 1 always writes both kinds.
 enum class LtqEstimate
 {
-    Posterior = 0, // x*_c with the posterior error bars epsilon_c; the default.
-    Measured = 1,  // x^m_c with the measurement error bars sigma_c = 1/sqrt(N_g f*_c).
+    Posterior = 0, // x*_gc with the posterior error bars epsilon_gc; the default.
+    Measured = 1,  // x^m_gc with the measurement error bars sigma_gc = 1/sqrt(N_g f*_gc).
     Both = 2       // Both pairs of files.
 };
 
@@ -28,7 +28,7 @@ struct SanityOptions
     double variance_min = 0.001;            // v_min, the smallest candidate gene variance (SI Section S1.1.4).
     double variance_max = 50.0;             // v_max, the largest candidate gene variance.
     int num_bins = 160;                     // The number of grid points v_k of the gene variance between v_min and v_max.
-    VarianceMethod variance_method = VarianceMethod::EAP; // How to estimate v* (see gene_fit.hpp).
+    VarianceMethod variance_method = VarianceMethod::EAP; // How to estimate v*_g (see gene_fit.hpp).
     bool gzip_output = false;               // -gz: compress the numerical text files; overridden by -npy.
     bool npy_output = false;                // -npy: write the numerical output files as NPY; overrides -gz.
     bool bonsai_output_mode = false;        // --bonsai-output-mode: the preset -npy -v_m EAP --ltq-estimate measured.

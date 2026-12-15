@@ -22,15 +22,15 @@ void write_command_metadata(const SanityOptions &options, int argc, char **argv)
 // whatever the run's options; see field_file_name in sanity_output.cpp.
 enum class OutputField
 {
-    Ltq,                // x*_c, the posterior log transcription quotients (MARG: x^marg_c, averaged over the grid).
-    LtqError,           // epsilon_c, the posterior error bars on x_c (MARG: averaged, plus the spread over the grid).
-    MeasuredLtq,        // x^m_c, the measured LTQs, with the prior divided out.
-    MeasuredLtqError,   // sigma_c = 1/sqrt(N_g f*_c), the measurement error bars.
-    MeanLtq,            // x_bar*, the mean LTQ of the gene (MARG: averaged over the grid).
-    MeanLtqError,       // epsilon_xbar, the posterior error bar on the mean LTQ.
-    GeneVariance,       // v*, the gene variance.
-    SignalToNoise,      // SNR, the signal-to-noise of the gene: the root mean square over the cells of (x*_c - x_bar*) / epsilon_s_c.
-    VarianceLikelihood  // p_k, the posterior probability of v at every grid point v_k (SI Eq. 34).
+    Ltq,                // x*_gc, the posterior log transcription quotients (MARG: x^marg_gc, averaged over the grid).
+    LtqError,           // epsilon_gc, the posterior error bars on x_gc (MARG: averaged, plus the spread over the grid).
+    MeasuredLtq,        // x^m_gc, the measured LTQs, with the prior divided out.
+    MeasuredLtqError,   // sigma_gc = 1/sqrt(N_g f*_gc), the measurement error bars.
+    MeanLtq,            // x_bar*_g, the mean LTQ of the gene (MARG: averaged over the grid).
+    MeanLtqError,       // epsilon_xbar_g, the posterior error bar on the mean LTQ.
+    GeneVariance,       // v*_g, the gene variance.
+    SignalToNoise,      // SNR_g, the signal-to-noise of the gene: the root mean square over the cells of (x*_gc - x_bar*_g) / epsilon_s_gc.
+    VarianceLikelihood  // p_gk, the posterior probability of v_g at every grid point v_k (SI Eq. 34).
 };
 
 // The output files of one run. The constructor opens every file and writes the headers and identifier

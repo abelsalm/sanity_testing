@@ -10,9 +10,9 @@
 // "SI" in the comments is the Supplementary Information of Breda, Zavolan & van Nimwegen, Nat. Biotechnol. 2021.
 // Index letters at the end of a name give what an array runs over: c = cells.
 //
-// At one v the optimal fractions depend on the cells only through the constant q = -bar(log(f*/N)):
-//   f_c(q) = W[N_g v e^(n_c v + log(N_c) - q)] / (N_g v),
-// and q is the one value at which these fractions sum to one.
+// At one v_g the optimal fractions depend on the cells only through the constant q_g = -bar(log(f*_gc/N_c)):
+//   f_gc(q_g) = W[N_g v_g e^(n_gc v_g + log(N_c) - q_g)] / (N_g v_g),
+// and q_g is the one value at which these fractions sum to one.
 
 // W_0(exp(log_arg)), the principal branch of the Lambert W function of exp(log_arg).
 // At large arguments the LambertW routine breaks, so the asymptotic series is used instead.
@@ -28,9 +28,9 @@ static inline double lambert_w0_of_exp(double log_arg)
     }
 }
 
-// The residual N_g v (1 - sum_c f_c(q)) = N_g v - sum_c W[N_g v e^(n_c v + log(N_c) - q)] of the normalisation
-// sum_c f_c(q) = 1 (SI Eq. 27), which is zero at the solution and increases with q, and the Newton step
-// residual/derivative at the same q. Both come from one evaluation of W per cell.
+// The residual N_g v_g (1 - sum_c f_gc(q_g)) = N_g v_g - sum_c W[N_g v_g e^(n_gc v_g + log(N_c) - q_g)] of the normalisation
+// sum_c f_gc(q_g) = 1 (SI Eq. 27), which is zero at the solution and increases with q_g, and the Newton step
+// residual/derivative at the same q_g. Both come from one evaluation of W per cell.
 struct ResidualAndStep
 {
     double residual;
@@ -40,7 +40,7 @@ struct ResidualAndStep
 static ResidualAndStep residual_and_step(const double *lambert_log_arg_base_c, int num_cells, double total_times_variance, double q)
 {
     double residual = total_times_variance;
-    double derivative = 0; // The derivative of the residual with respect to q: sum_c W / (1 + W).
+    double derivative = 0; // The derivative of the residual with respect to q_g: sum_c W / (1 + W).
     for (int c = 0; c < num_cells; ++c)
     {
         const double lambert_log_arg = lambert_log_arg_base_c[c] - q;
@@ -55,14 +55,14 @@ static ResidualAndStep residual_and_step(const double *lambert_log_arg_base_c, i
     return {residual, residual / derivative};
 }
 
-// Finds the maximum of the log posterior L(x|v) of one gene at one value of its variance v (SI Eqs. 21-28).
-// Fills fractions_c with f*_c = f_c(q) (SI Eq. 23) and returns q (SI Eq. 22).
+// Finds the maximum of the log posterior L(x_g|v_g) of one gene at one value of its variance v_g (SI Eqs. 21-28).
+// Fills fractions_c with f*_gc = f_gc(q_g) (SI Eq. 23) and returns q_g (SI Eq. 22).
 double fit_fractions(double *fractions_c, const std::vector<double>& umi_counts_c, double gene_total, double gene_variance, int num_cells,
                      std::optional<double> previous_q, const double* log_cell_totals_c, double sum_cell_totals, double* workspace_c)
 {
-    // n_c v + log(N_c) + log(N_g v), the log of the argument of W before q is subtracted (SI Eq. 24).
+    // n_gc v_g + log(N_c) + log(N_g v_g), the log of the argument of W before q_g is subtracted (SI Eq. 24).
     double *lambert_log_arg_base_c = workspace_c;
-    // N_g v; the SI has v_g (n_g + 1) here (Eq. 26), because the prior over the mean differs.
+    // N_g v_g; the SI has v_g (n_g + 1) here (Eq. 26), because the prior over the mean differs.
     const double total_times_variance = gene_total * gene_variance;
     const double inv_total_times_variance = 1.0 / total_times_variance;
     const double log_total_times_variance = std::log(total_times_variance);
@@ -72,10 +72,10 @@ double fit_fractions(double *fractions_c, const std::vector<double>& umi_counts_
     }
 
     // Newton's method on the residual converges if it starts where the residual is negative: the residual is a strictly
-    // increasing and concave function of q, so each linear guess lies above the curve and zero is approached from below.
+    // increasing and concave function of q_g, so each linear guess lies above the curve and zero is approached from below.
     // The fit of the previous grid point is the preferred start, after at most one Newton step to make the residual
-    // negative. Otherwise start from log(sum_c N_c) + v/2: at the optimum q = log(N_g) - x_bar* = log[sum_c N_c e^(s*_c)]
-    // (SI Eq. 22), and the expectation of e^(s_c) under the prior is e^(v/2).
+    // negative. Otherwise start from log(sum_c N_c) + v_g/2: at the optimum q_g = log(N_g) - x_bar*_g = log[sum_c N_c e^(s*_gc)]
+    // (SI Eq. 22), and the expectation of e^(s_gc) under the prior is e^(v_g/2).
     double q = 0.0;
     ResidualAndStep at_q{0.0, 0.0};
     bool started = false;
@@ -96,7 +96,7 @@ double fit_fractions(double *fractions_c, const std::vector<double>& umi_counts_
         at_q = residual_and_step(lambert_log_arg_base_c, num_cells, total_times_variance, q);
         while (at_q.residual > 0)
         {
-            q -= 0.5 * gene_variance; // A rough step size: v/2, the log of the expectation of e^(s_c) under the prior.
+            q -= 0.5 * gene_variance; // A rough step size: v_g/2, the log of the expectation of e^(s_gc) under the prior.
             at_q = residual_and_step(lambert_log_arg_base_c, num_cells, total_times_variance, q);
         }
     }
@@ -114,7 +114,7 @@ double fit_fractions(double *fractions_c, const std::vector<double>& umi_counts_
     for (int c = 0; c < num_cells; ++c)
     {
         const double lambert_w = lambert_w0_of_exp(lambert_log_arg_base_c[c] - q);
-        fractions_c[c] = lambert_w * inv_total_times_variance; // f_c(q) = W / (N_g v)
+        fractions_c[c] = lambert_w * inv_total_times_variance; // f_gc(q_g) = W / (N_g v_g)
         residual -= lambert_w;
     }
     if (std::fabs(step / q) > 1e-6)
@@ -141,7 +141,7 @@ double lambert_w0_of_exp_asymptotic(const double& log_arg) {
     return lambert_w;
 }
 
-// Fills fractions_c with f*_c = f_c(q) at the saved q of a grid point, without repeating the root search.
+// Fills fractions_c with f*_gc = f_gc(q_g) at the saved q_g of a grid point, without repeating the root search.
 void reconstruct_fractions(double *fractions_c, const std::vector<double>& umi_counts_c, double gene_total, double gene_variance, int num_cells, double q, const double* log_cell_totals_c) {
     const double total_times_variance = gene_total * gene_variance;
     const double inv_total_times_variance = 1.0 / total_times_variance;
