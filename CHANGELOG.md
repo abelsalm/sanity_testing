@@ -1,4 +1,4 @@
-## [Unreleased]
+## [3.2.0] - 2026-12-15
 ### Added
 - GPU fitting for MAP, MLE and EAP (`src/gpu/`, `src/sanity_gpu.cpp`).
   When Sanity is built with CUDA and a GPU is visible, the genes are fitted in batches on every visible GPU, MIG slices included, with one host thread per GPU.
