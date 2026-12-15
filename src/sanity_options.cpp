@@ -27,7 +27,9 @@ enum class Option
     GzipOutput,
     NpyOutput,
     BonsaiOutputMode,
-    LtqEstimateOption
+    LtqEstimateOption,
+    DeviceOption,
+    BatchGenes
 };
 
 struct OptionSpec
@@ -55,6 +57,8 @@ const std::vector<OptionSpec> option_table = {
     {Option::NpyOutput, {"-npy", "--npy_output", "--npy", "--npy-output"}, false},
     {Option::BonsaiOutputMode, {"--bonsai-output-mode"}, false},
     {Option::LtqEstimateOption, {"-ltq", "--ltq-estimate", "--ltq_estimate"}, true},
+    {Option::DeviceOption, {"--device"}, true},
+    {Option::BatchGenes, {"--batch-genes", "--batch_genes"}, true},
 };
 
 // Returns the table entry matched by `arg`, or nullptr if `arg` is not a known option.
@@ -108,6 +112,22 @@ bool parse_ltq_estimate(const std::string &name, LtqEstimate &ltq_estimate)
     else
     {
         logging_debug("Invalid value for --ltq-estimate: '" + name + "' (choice: posterior, measured, both).");
+        return false;
+    }
+    return true;
+}
+
+bool parse_device(const std::string &name, DeviceChoice &device)
+{
+    if (name == "auto")
+        device = DeviceChoice::Auto;
+    else if (name == "cpu")
+        device = DeviceChoice::Cpu;
+    else if (name == "gpu")
+        device = DeviceChoice::Gpu;
+    else
+    {
+        logging_debug("Invalid value for --device: '" + name + "' (choice: auto, cpu, gpu).");
         return false;
     }
     return true;
@@ -228,6 +248,18 @@ ParseResult parse_options(int argc, char **argv, SanityOptions &options)
         case Option::LtqEstimateOption:
             ltq_estimate_str = value;
             break;
+        case Option::DeviceOption:
+            if (!parse_device(value, options.device))
+                return ParseResult::Error;
+            break;
+        case Option::BatchGenes:
+            options.gpu_genes_per_batch = std::atoi(value.c_str());
+            if (options.gpu_genes_per_batch < 1)
+            {
+                logging_debug("Invalid value for --batch-genes: '" + value + "' (a positive number of genes).");
+                return ParseResult::Error;
+            }
+            break;
         default:
             break;
         }
@@ -253,13 +285,16 @@ ParseResult parse_options(int argc, char **argv, SanityOptions &options)
             ltq_estimate_str = "measured";
     }
     if (variance_method_str.empty())
-        variance_method_str = "MAP";
+        variance_method_str = "EAP";
     if (ltq_estimate_str.empty())
         ltq_estimate_str = "posterior";
     if (!parse_variance_method(variance_method_str, options.variance_method))
         return ParseResult::Error;
     if (!parse_ltq_estimate(ltq_estimate_str, options.ltq_estimate))
         return ParseResult::Error;
+    // -e 1 writes both kinds of LTQ whatever --ltq-estimate says, and sanity_command.txt records what was written.
+    if (options.extended_output)
+        options.ltq_estimate = LtqEstimate::Both;
     if (options.bonsai_output_mode && options.variance_method != VarianceMethod::EAP)
     {
         logging_debug("Bonsai output mode uses EAP; drop -v_m or pass -v_m EAP.");
@@ -290,7 +325,7 @@ void show_usage()
               << "\t-d,--destination\tSpecify the destination path (default: pwd)\n"
               << "\t-tmp,--temporary-folder\tFolder for the temporary file that holds the sorted entries of an .mtx input file that is not sorted by row (gene); it takes up to 16 bytes per entry and is removed when Sanity ends (default: the destination path)\n"
               << "\t-n,--n_threads\t\tSpecify the number of threads to be used (default: 4)\n"
-              << "\t-e,--extended_output\tOption to print every output file (default: false, choice: false,0,true,1)\n"
+              << "\t-e,--extended_output\tOption to print every output file (default: false, choice: false,0,true,1); overrides --ltq-estimate and the LTQ estimate of --bonsai-output-mode\n"
               << "\t-gz,--gzip_output\tCompress the numerical text output files with gzip (.gz); overridden by -npy\n"
               << "\t-npy,--npy_output\tWrite the numerical output files as NumPy arrays (.npy; float32 matrices, float64 per-gene vectors) instead of text; overrides -gz\n"
               << "\t--bonsai-output-mode\tThe preset for Bonsai: -npy -v_m EAP --ltq-estimate measured\n"
@@ -298,7 +333,9 @@ void show_usage()
               << "\t-vmin,--variance_min\tMinimal value of variance in log transcription quotient (default: 0.001)\n"
               << "\t-vmax,--variance_max\tMaximal value of variance in log transcription quotient (default: 50)\n"
               << "\t-nbin,--number_of_variance_bins\tNumber of bins for the variance in log transcription quotient  (default: 160)\n"
-              << "\t-v_m,--v_method\t\tOption to specify the method for variance estimation (default: MAP, choice: MAP, EAP, MLE, MARG)\n";
+              << "\t-v_m,--v_method\t\tOption to specify the method for variance estimation (default: EAP, choice: EAP, MAP, MLE, MARG)\n"
+              << "\t--device\t\tWhere to fit the genes: auto (the GPUs given to this process if they can be used, otherwise the CPU; default), cpu, or gpu (stop with an error if no GPU can be used). MARG always runs on the CPU\n"
+              << "\t--batch-genes\t\tNumber of genes fitted together on each GPU (default: 256)\n";
 }
 
 const char *variance_method_name(VarianceMethod variance_method)

@@ -15,22 +15,23 @@
 // Creates the output folder (its parent must exist). Logs the reason and returns false if it cannot.
 bool prepare_output_folder(const SanityOptions &options);
 
-// Writes sanity_command.txt: timestamp, version, method, LTQ estimate, output mode and the command line.
-void write_command_metadata(const SanityOptions &options, int argc, char **argv);
+// Writes sanity_command.txt: timestamp, version, method, LTQ estimate, output mode, the device that fitted the
+// genes (e.g. "CPU") and the command line.
+void write_command_metadata(const SanityOptions &options, const std::string &device, int argc, char **argv);
 
 // One numerical result per gene, each written to its own file. The file name says what the file holds,
 // whatever the run's options; see field_file_name in sanity_output.cpp.
 enum class OutputField
 {
-    Ltq,                // x*_gc, the posterior log transcription quotients (MARG: averaged over the grid).
+    Ltq,                // x*_gc, the posterior log transcription quotients (MARG: x^marg_gc, averaged over the grid).
     LtqError,           // epsilon_gc, the posterior error bars on x_gc (MARG: averaged, plus the spread over the grid).
-    MeasuredLtq,        // x^m_gc, the measurement LTQs with the prior divided out.
-    MeasuredLtqError,   // 1/sqrt(n_g f*_gc), the measurement error bars.
-    MeanLtq,            // mu_g, the mean LTQ of the gene (MARG: averaged over the grid).
-    MeanLtqError,       // sigma_mu, the standard deviation of mu_g.
-    GeneVariance,       // v_g, the gene variance.
-    SignalToNoise,      // The signal-to-noise of the gene: the root mean square over the cells of (x*_gc - mu_g) / epsilon_gc.
-    VarianceLikelihood  // P(v_b | n_g) on the grid of variances (SI Eq. 34).
+    MeasuredLtq,        // x^m_gc, the measured LTQs, with the prior divided out.
+    MeasuredLtqError,   // sigma_gc = 1/sqrt(N_g f*_gc), the measurement error bars.
+    MeanLtq,            // x_bar*_g, the mean LTQ of the gene (MARG: averaged over the grid).
+    MeanLtqError,       // epsilon_xbar_g, the posterior error bar on the mean LTQ.
+    GeneVariance,       // v*_g, the gene variance.
+    SignalToNoise,      // SNR_g, the signal-to-noise of the gene: the root mean square over the cells of (x*_gc - x_bar*_g) / epsilon_s_gc.
+    VarianceLikelihood  // p_gk, the posterior probability of v_g at every grid point v_k (SI Eq. 34).
 };
 
 // The output files of one run. The constructor opens every file and writes the headers and identifier
@@ -48,9 +49,12 @@ public:
     };
 
     SanityOutput(const SanityOptions &options, const std::vector<std::string> &gene_names_g,
-                 const std::vector<std::string> &cell_names_c, const std::vector<double> &variance_grid_b);
+                 const std::vector<std::string> &cell_names_c, const std::vector<double> &variance_grid_k);
 
     PreparedRow prepare_row(const RowComputation &result, const std::string &gene_name) const;
+
+    // Whether this run has a file for `field`; prepare_row reads only the parts of RowComputation that have one.
+    bool writes(OutputField field) const;
     void write_row(const PreparedRow &row);
 
     // Finishes every file; errors surface here as exceptions rather than in the destructors.

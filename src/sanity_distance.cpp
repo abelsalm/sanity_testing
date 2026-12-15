@@ -26,6 +26,7 @@ void distance_row_euclidean(double **log_fold_change_cg, double *distance_row_c,
 // I/O
 void parse_argv(int argc,char** argv, string &sanity_folder, double &s2n_cutoff, bool &with_error_bar, int &num_threads, int &num_genes, int &num_cells);
 static void show_usage(void);
+static void read_vector_file(const string &path, int num_genes, double *values_g);
 void load_matrix(string sanity_folder, double **log_fold_change_cg, double **log_fold_change_error_sq_cg, double *gene_variance_g, double **measurement_log_fold_change_cg, double **measurement_error_sq_cg, int num_genes, int num_cells, bool with_error_bar);
 void print_distance(string out_file, double **distance_cc, int num_cells);
 
@@ -82,35 +83,15 @@ int main(int argc, char** argv){
 	cout << "Get data... ";
 	load_matrix(sanity_folder, log_fold_change_all_cg, log_fold_change_error_sq_all_cg, gene_variance_all_g, measurement_log_fold_change_all_cg, measurement_error_sq_all_cg, num_genes, num_cells, with_error_bar);	
 
-	// Compute signal 2 noise
+	// The signal-to-noise of every gene as Sanity computed it (gene_signal_to_noise.txt); genes below s2n_cutoff are dropped.
+	// It cannot be recomputed here: its noise is the error bar on x_gc - mu_g, which is not in the output files.
 	bool keep_gene_g[num_genes]; // True for the genes whose signal-to-noise reaches the cut-off.
 	int num_genes_kept(0);
 	if (s2n_cutoff > 0.0){
-	
-		double mean_log_fold_change; // Mean of <delta_gc> over the cells.
-		double log_fold_change_sample_var; // Sample variance of <delta_gc> over the cells.
-		double mean_log_fold_change_error_sq; // Mean of epsilon_gc^2 over the cells.
+		double *signal_to_noise_g = new double[num_genes];
+		read_vector_file(sanity_folder + "gene_signal_to_noise.txt", num_genes, signal_to_noise_g);
 		for(g=0;g<num_genes;g++){
-			
-			mean_log_fold_change = 0.0;
-			for(c=0;c<num_cells;c++){
-				mean_log_fold_change += log_fold_change_all_cg[c][g];
-			}
-			mean_log_fold_change /= (double)num_cells;
-
-			log_fold_change_sample_var = 0.0;
-			for(c=0;c<num_cells;c++){
-				log_fold_change_sample_var += (log_fold_change_all_cg[c][g] - mean_log_fold_change)*(log_fold_change_all_cg[c][g] - mean_log_fold_change);
-			}
-			log_fold_change_sample_var /= (double)num_cells - 1.0 ;
-	
-			mean_log_fold_change_error_sq = 0.0;
-			for(c=0;c<num_cells;c++){
-				mean_log_fold_change_error_sq += log_fold_change_error_sq_all_cg[c][g];
-			}
-			mean_log_fold_change_error_sq /= (double)num_cells;
-
-			if(log_fold_change_sample_var/mean_log_fold_change_error_sq >= s2n_cutoff){
+			if(signal_to_noise_g[g] >= s2n_cutoff){
 				keep_gene_g[g] = true;
 				num_genes_kept += 1;
 			}
@@ -118,6 +99,7 @@ int main(int argc, char** argv){
 				keep_gene_g[g] = false;
 			}
 		}
+		delete[] signal_to_noise_g;
 	}else{
 		num_genes_kept = num_genes;
 	}

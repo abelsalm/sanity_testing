@@ -79,7 +79,7 @@ void field_values(OutputField field, const RowComputation &result, std::vector<d
         values.push_back(result.signal_to_noise);
         break;
     case OutputField::VarianceLikelihood:
-        values = result.variance_likelihood_b;
+        values = result.variance_likelihood_k;
         break;
     }
 }
@@ -148,7 +148,7 @@ bool prepare_output_folder(const SanityOptions &options)
     return true;
 }
 
-void write_command_metadata(const SanityOptions &options, int argc, char **argv)
+void write_command_metadata(const SanityOptions &options, const std::string &device, int argc, char **argv)
 {
     std::ofstream cmd_file(options.out_folder + "sanity_command.txt", std::ios::trunc);
     std::time_t now = std::time(NULL);
@@ -167,6 +167,7 @@ void write_command_metadata(const SanityOptions &options, int argc, char **argv)
     cmd_file << "# LTQ estimate: " << ltq_estimate_name(options.ltq_estimate) << "\n";
     if (options.bonsai_output_mode)
         cmd_file << "# Output mode: bonsai\n";
+    cmd_file << "# Device: " << device << "\n";
     cmd_file << argv[0];
     for (int i = 1; i < argc; ++i)
         cmd_file << " " << argv[i];
@@ -174,7 +175,7 @@ void write_command_metadata(const SanityOptions &options, int argc, char **argv)
 }
 
 SanityOutput::SanityOutput(const SanityOptions &options, const std::vector<std::string> &gene_names_g,
-                           const std::vector<std::string> &cell_names_c, const std::vector<double> &variance_grid_b)
+                           const std::vector<std::string> &cell_names_c, const std::vector<double> &variance_grid_k)
     : out_folder_(options.out_folder)
 {
     const std::size_t num_cells = cell_names_c.size();
@@ -202,14 +203,14 @@ SanityOutput::SanityOutput(const SanityOptions &options, const std::vector<std::
     add_field(OutputField::GeneVariance, vector_format, suffix, 1);
     add_field(OutputField::SignalToNoise, vector_format, suffix, 1);
     if (options.extended_output)
-        add_field(OutputField::VarianceLikelihood, matrix_format, suffix, variance_grid_b.size());
+        add_field(OutputField::VarianceLikelihood, matrix_format, suffix, variance_grid_k.size());
     write_names(out_folder_ + "geneID.txt", gene_names_g);
     write_names(out_folder_ + "cellID.txt", cell_names_c);
     // The grid that the text likelihood table has as its header line.
     if (options.extended_output && options.npy_output)
     {
         npy::NpyStreamWriter grid(out_folder_ + "gene_variances_grid.npy", 1);
-        for (double variance : variance_grid_b)
+        for (double variance : variance_grid_k)
             grid.write_row(&variance, 1);
         grid.close();
     }
@@ -230,7 +231,7 @@ SanityOutput::SanityOutput(const SanityOptions &options, const std::vector<std::
         else if (file.field == OutputField::VarianceLikelihood)
         {
             header << "Variance" << std::fixed << std::setprecision(6);
-            for (double variance : variance_grid_b)
+            for (double variance : variance_grid_k)
                 header << "\t" << variance;
         }
         else
@@ -284,6 +285,14 @@ SanityOutput::PreparedRow SanityOutput::prepare_row(const RowComputation &result
         }
     }
     return row;
+}
+
+bool SanityOutput::writes(OutputField field) const
+{
+    for (const FieldFile &file : files_)
+        if (file.field == field)
+            return true;
+    return false;
 }
 
 void SanityOutput::write_row(const PreparedRow &row)

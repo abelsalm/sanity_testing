@@ -1,5 +1,6 @@
 """Compare complete inference outputs with a reference executable."""
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -32,6 +33,8 @@ def main():
     counts[1] = 1
     counts[2] = np.geomspace(0.01, 1e6, 17)
     counts[3] = 0.05
+    # The comparison is exact, so both runs fit on the CPU: an empty CUDA_VISIBLE_DEVICES hides the GPUs from a Sanity built with GPU support.
+    cpu_only = dict(os.environ, CUDA_VISIBLE_DEVICES="")
     checks = 0
     with tempfile.TemporaryDirectory(prefix="sanity-inference-") as temporary:
         directory = Path(temporary)
@@ -62,7 +65,7 @@ def main():
                                        "-n", "2", "-e", "true", "-v_m", method,
                                        "-mtx_genes", str(genes), "-mtx_cells", str(cells),
                                        *configuration, *output_format]
-                            process = subprocess.run(command, capture_output=True, text=True)
+                            process = subprocess.run(command, capture_output=True, text=True, env=cpu_only)
                             if process.returncode:
                                 raise RuntimeError(process.stdout+process.stderr)
                         compare(pair/"before", pair/"after")

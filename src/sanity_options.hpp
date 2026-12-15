@@ -9,8 +9,16 @@
 enum class LtqEstimate
 {
     Posterior = 0, // x*_gc with the posterior error bars epsilon_gc; the default.
-    Measured = 1,  // x^m_gc with the measurement error bars 1/sqrt(n_g f*_gc).
+    Measured = 1,  // x^m_gc with the measurement error bars sigma_gc = 1/sqrt(N_g f*_gc).
     Both = 2       // Both pairs of files.
+};
+
+// Where the genes are fitted (--device).
+enum class DeviceChoice
+{
+    Auto = 0, // The GPUs visible to this process if they can be used, otherwise the CPU; the default.
+    Cpu = 1,  // Always the CPU.
+    Gpu = 2   // The GPUs visible to this process; an error if none can be used.
 };
 
 // Everything the command line of Sanity can set, with its default.
@@ -27,12 +35,14 @@ struct SanityOptions
     bool extended_output = false;           // -e: every output file.
     double variance_min = 0.001;            // v_min, the smallest candidate gene variance (SI Section S1.1.4).
     double variance_max = 50.0;             // v_max, the largest candidate gene variance.
-    int num_bins = 160;                     // B, the number of grid points of the gene variance between v_min and v_max.
-    VarianceMethod variance_method = VarianceMethod::MAP; // How to estimate v_g (see gene_fit.hpp).
+    int num_bins = 160;                     // The number of grid points v_k of the gene variance between v_min and v_max.
+    VarianceMethod variance_method = VarianceMethod::EAP; // How to estimate v*_g (see gene_fit.hpp).
     bool gzip_output = false;               // -gz: compress the numerical text files; overridden by -npy.
     bool npy_output = false;                // -npy: write the numerical output files as NPY; overrides -gz.
     bool bonsai_output_mode = false;        // --bonsai-output-mode: the preset -npy -v_m EAP --ltq-estimate measured.
     LtqEstimate ltq_estimate = LtqEstimate::Posterior; // --ltq-estimate: which per-cell matrices are written; Bonsai mode defaults to Measured.
+    DeviceChoice device = DeviceChoice::Auto; // --device: fit on the CPU or the GPUs (see sanity_gpu.hpp).
+    int gpu_genes_per_batch = 256;          // --batch-genes: the number of genes fitted together on a GPU.
 };
 
 enum class ParseResult

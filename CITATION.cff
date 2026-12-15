@@ -1,5 +1,5 @@
-version: 3.0.0
-date-released: '2026-11-29'
+version: 3.2.0
+date-released: '2026-12-15'
 message: "If you use Sanity in your research, please cite it using the metadata below."
 title: "Sanity: SAmpling-Noise-corrected Inference of Transcription ActivitY"
 abstract: "A Bayesian normalization procedure for single-cell RNA-seq data that corrects for sampling noise and measures expression in terms of fold changes without tunable parameters."
@@ -14,8 +14,8 @@ authors:
   - family-names: van Nimwegen
     given-names: Erik
     orcid: 'https://orcid.org/0000-0001-6338-1312'
-repository-code: 'https://github.com/jmbreda/Sanity'
-url: 'https://github.com/jmbreda/Sanity'
+repository-code: 'https://github.com/nimwegenLab/Sanity'
+url: 'https://github.com/nimwegenLab/Sanity'
 identifiers:
   - description: "The primary peer-reviewed publication associated with this software"
     type: doi

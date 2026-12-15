@@ -34,20 +34,10 @@ int index_value(std::string_view token) {
     return value-1;
 }
 
+// The conversion of the index pass (parse_count_field in read_input_files.cpp), for every kind of input.
 double count_value(std::string_view token) {
-    if (!token.empty() && token.front() == '+') token.remove_prefix(1);
-    std::uint64_t integer = 0;
-    const auto integral = std::from_chars(token.data(), token.data()+token.size(), integer);
     double value = 0;
-    if (integral.ec == std::errc{} && integral.ptr == token.data()+token.size() &&
-        integer <= (std::uint64_t{1} << 53)) {
-        value = static_cast<double>(integer);
-    } else {
-        const auto parsed = std::from_chars(token.data(), token.data()+token.size(), value);
-        if (parsed.ec != std::errc{} || parsed.ptr != token.data()+token.size())
-            throw std::runtime_error("Invalid MTX count");
-    }
-    if (!std::isfinite(value) || value < 0) throw std::runtime_error("Invalid count");
+    if (!parse_count_field(token, value)) throw std::runtime_error("Invalid count");
     return value;
 }
 
@@ -162,10 +152,7 @@ struct DenseRowReader::Impl {
                 const int column = index_value(field(line));
                 if (row != block.row_index) throw std::runtime_error("MTX row does not match indexed gene");
                 if (column >= cells) throw std::runtime_error("MTX column exceeds matrix dimensions");
-                const auto token = field(line);
-                // Preserve the existing conversion for compressed input.
-                const double value = gzip ? std::stod(std::string(token)) : count_value(token);
-                if (!std::isfinite(value) || value < 0) throw std::runtime_error("Invalid count");
+                const double value = count_value(field(line));
                 while (!line.empty() && whitespace(line.front())) line.remove_prefix(1);
                 if (!line.empty()) throw std::runtime_error("Unexpected MTX entry fields");
                 destination[column] = value;
@@ -181,8 +168,7 @@ struct DenseRowReader::Impl {
             for (int column = 0; column < cells; ++column) {
                 const char* token = strtok_r(nullptr, "\t\r\n", &state);
                 if (!token) throw std::runtime_error("Missing TSV count");
-                const double value = std::stod(token);
-                if (!std::isfinite(value) || value < 0) throw std::runtime_error("Invalid count");
+                const double value = count_value(token);
                 destination[column] = value;
             }
         }

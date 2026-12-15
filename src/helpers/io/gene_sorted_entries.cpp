@@ -1,4 +1,5 @@
 #include "helpers/io/gene_sorted_entries.hpp"
+#include "helpers/io/parse_double.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -72,8 +73,7 @@ double parse_count(const char *&cursor)
     }
     else
     {
-        const auto parsed = std::from_chars(beginning, ending, value);
-        if (parsed.ec != std::errc{} || parsed.ptr != ending)
+        if (!parse_double(beginning, ending, value))
             throw std::runtime_error("Invalid MTX count");
     }
     if (!std::isfinite(value) || value < 0)

@@ -57,7 +57,7 @@ git clone https://github.com/<your-username>/Sanity.git
 cd Sanity
 
 # 2. Add the upstream remote
-git remote add upstream https://github.com/jmbreda/Sanity.git
+git remote add upstream https://github.com/nimwegenLab/Sanity.git
 
 # 3. Create a branch for your changes
 git checkout -b feature/your-feature-name
@@ -151,7 +151,7 @@ add a feature or fix a bug, adding a test is very welcome.
 
 ## Community
 
-- [Discussions](https://github.com/jmbreda/Sanity/discussions) — ask questions
+- [Discussions](https://github.com/nimwegenLab/Sanity/discussions) — ask questions
 
 ---
 
