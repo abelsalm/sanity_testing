@@ -184,7 +184,7 @@ matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
 
 ## GPU (optional)
 
-When Sanity is built with CUDA (see [Installation](#installation)) and an NVIDIA GPU is available, the MAP, EAP and MLE fits run on the GPU.
+When Sanity is built with CUDA (see [Installation](#installation); the Bioconda package for Linux x86-64 is) and an NVIDIA GPU is available, the MAP, EAP and MLE fits run on the GPU.
 They make the same estimates as on the CPU, which they match to rounding (see [Agreement with the CPU](#agreement-with-the-cpu)).
 MARG always runs on the CPU.
 
@@ -250,6 +250,22 @@ The gene variance of EAP is an average over the grid, so it differs by rounding 
 ```
 
 ## Installation
+
+### With conda (Bioconda)
+
+Sanity is packaged on [Bioconda](https://bioconda.github.io) for Linux (x86-64 and ARM) and macOS (Intel and Apple Silicon).
+The package has `Sanity`, `Sanity_distance` and `Sanity_gene_correlation`, and needs no compiler:
+```
+mamba create -n sanity -c conda-forge -c bioconda sanity
+mamba activate sanity
+Sanity --version
+```
+(`conda` works in place of `mamba`.)
+* The Linux x86-64 package has the GPU fit: it uses an NVIDIA GPU when one is visible and needs only the NVIDIA driver, with no CUDA installation. The other packages fit on the CPU.
+* The x86-64 packages need a CPU with AVX2 (x86-64-v3), which almost every x86-64 CPU made since 2015 has.
+* The packages are compiled for those generic CPUs. Building from source (below) optimises for the CPU of the machine that compiles, which may be faster.
+
+### From source
 
 Text formatting requires floating-point `std::to_chars` support in the C++17
 standard library.

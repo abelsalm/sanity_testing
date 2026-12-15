@@ -9,6 +9,7 @@
   `auto`, the default, uses the GPUs if any can be used and the CPU otherwise; `gpu` stops with an error instead of falling back to the CPU.
 - `--batch-genes` sets the number of genes fitted together on each GPU (default 256).
 - `sanity_command.txt` records what fitted the genes on a `# Device:` line.
+- A Bioconda recipe (`packaging/bioconda/`), for `conda install -c conda-forge -c bioconda sanity`; the README describes installing with it.
 
 ### Changed
 - `make` builds `Sanity_distance` and `Sanity_gene_correlation` together with `Sanity`, and `make install` copies the three to `$(PREFIX)/bin` (default `/usr/local/bin`).
