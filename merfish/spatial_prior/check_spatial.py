@@ -14,7 +14,7 @@ from scipy.optimize import nnls
 from scipy.spatial import cKDTree
 from scipy.spatial.distance import cdist
 SRC, OUT, NSL = sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 0
-os.makedirs(OUT, exist_ok=True); CPU = int(os.environ.get("SLURM_CPUS_PER_TASK", 4)); K = 30
+os.makedirs(OUT, exist_ok=True); CPU = int(os.environ.get("SLURM_CPUS_PER_TASK", 4)); K = 20
 genes = open(f"{SRC}/input/genes.txt").read().split("\n")[:-1]; G = len(genes)
 meta = pd.read_parquet(f"{SRC}/input/meta.parquet"); C = np.load(f"{SRC}/input/counts.npy").astype(np.float64); A = np.load(f"{SRC}/input/half.npy").astype(np.float64)
 kept = np.loadtxt(f"{SRC}/sanity_half/cellID.txt", dtype=int); pos_in_sanity = np.full(len(meta), -1); pos_in_sanity[kept] = np.arange(len(kept))
@@ -60,22 +60,23 @@ def fit_cov(cov, den, var):  # cov(d) = P + S exp(-d/L), both >= 0, weighted by 
     return P, S, L, max(var - P - S, 0.0)
 
 def krige(a):        # best linear prediction of the rate from the K nearest same-type cells of the slice + the cell itself
-    t, s = a; i = np.where((T == t) & (sec == s))[0]; n = len(i); out = {k: np.zeros((n, G), np.float32) for k in ("type", "type+cell", "type+space+cell", "shuffled", "space only")}
+    t, s = a; i = np.where((T == t) & (sec == s))[0]; n = len(i); out = {k: np.zeros((n, G), np.float32) for k in ("type", "type+cell", "type+space+cell", "shuffled", "space only", "type+space+cell, >20um")}
     if n == 0: return i, out
     m = mA[t]; out["type"][:] = m; out["type+cell"][:] = m + VA[t].clip(0) / (VA[t].clip(0) + m / NA[i][:, None] + 1e-300) * (RA[i] / NA[i][:, None])
     k = min(K + 1, n)
-    for name, P, H in (("type+space+cell", XY, HYP["half"]), ("shuffled", XYs, HYP["shuf"]), ("space only", XY, HYP["half"])):
+    for name, P, H in (("type+space+cell", XY, HYP["half"]), ("shuffled", XYs, HYP["shuf"]), ("space only", XY, HYP["half"]), ("type+space+cell, >20um", XY, HYP["far"])):
         nn = cKDTree(P[i]).query(P[i], k=k)[1].reshape(n, k); same = nn == np.arange(n)[:, None]
         bad = ~same[:, 0]                       # the cell itself must be first
         for q in np.where(bad)[0]: r_ = [q] + [z for z in nn[q] if z != q]; nn[q] = r_[:k]
-        p = P[i][nn]; D = np.sqrt(((p[:, :, None] - p[:, None])**2).sum(-1)); noise = 1 / NA[i][nn]; eye = np.eye(k)
+        p = P[i][nn]; D = np.sqrt(((p[:, :, None] - p[:, None])**2).sum(-1)); inv = 1 / NA[i][nn]; noise = inv.copy(); eye = np.eye(k)
+        if name.endswith("um"): noise[(D[:, 0] < 20) & (nn != np.arange(n)[:, None])] = 1e9   # neighbours that may share molecules get no weight
         for g in range(G):
             Pp, S, L, E = H[t, g]
             if name == "space only": S, E = S + E, 0.0      # all variation forced to be smooth
             if Pp + S + E <= 0 or m[g] <= 0: out[name][:, g] = m[g]; continue
             Q = Pp + S * np.exp(-D / L); c = Q[:, 0].copy(); c[:, 0] += E
             M = Q + eye * E; M[:, np.arange(k), np.arange(k)] += m[g] * noise
-            y = RA[i][nn, g] * noise; out[name][:, g] = m[g] + (np.linalg.solve(M, c[..., None])[..., 0] * y).sum(1)
+            y = RA[i][nn, g] * inv; out[name][:, g] = m[g] + (np.linalg.solve(M, c[..., None])[..., 0] * y).sum(1)
     return i, out
 
 if __name__ == "__main__":
@@ -87,6 +88,8 @@ if __name__ == "__main__":
     xn, xd = sum(c[0] for c in cr), sum(c[1] for c in cr)
     cov = {w: a[0] / np.maximum(a[1], 1e-9)[:, :, None] for w, a in acc.items()}; print("pairs done", flush=True)
     HYP = {w: np.array([[fit_cov(cov[w][t, :, g], acc[w][1][t], VA[t, g]) for g in range(G)] for t in range(nT)]) for w in ("half", "shuf")}
+    dfar = acc["half"][1].copy(); dfar[:, :2] = 0      # same fit without the pairs closer than 30 um
+    HYP["far"] = np.array([[fit_cov(cov["half"][t, :, g], dfar[t], VA[t, g]) for g in range(G)] for t in range(nT)])
     print("covariances fitted", flush=True)
     pred = {}
     with Pool(CPU) as p:
@@ -96,6 +99,8 @@ if __name__ == "__main__":
     x = np.load(f"{SRC}/sanity_half/ltqs_posterior.npy", mmap_mode="r"); q = pos_in_sanity[idx]; assert (q >= 0).all(); pred["Sanity"] = np.exp(np.asarray(x)[:, q].T)
     pred["average"] = np.broadcast_to((A.sum(0) / A.sum()).astype(np.float32), A.shape)
     err = pd.DataFrame({k: (((B - NB[:, None] * v)**2 - B) / NB[:, None]).mean(0) for k, v in pred.items()}, index=genes)
+    mg = A.sum(0) / A.sum(); vg = (((A - NA[:, None] * mg)**2 - A).sum(0) / (NA**2).sum()).clip(0); sh = vg / (vg + mg / NA[:, None])
+    pred["cell (no type)"] = (mg + sh * (A / NA[:, None] - mg)).astype(np.float32); v = pred["cell (no type)"]; err["cell (no type)"] = (((B - NB[:, None] * v)**2 - B) / NB[:, None]).mean(0)
     floor = 0.05 * mA[T] + 1e-7
     def ll(v): v = np.maximum(v, floor); return (B * np.log(v) - NB[:, None] * v).sum(0)
     lik = pd.DataFrame({k: ll(v) for k, v in pred.items()}, index=genes); err.to_csv(f"{OUT}/heldout_true_error.csv"); lik.to_csv(f"{OUT}/heldout_loglik.csv")
