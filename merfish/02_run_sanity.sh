@@ -11,7 +11,7 @@ CSV=$1; OUT=$2; NCELLS=${3:-0}
 RUN=/data-master/runs/2026-12-23-sanity-merfish-luna; REPO=/data-master/code/sanity_testing
 export PATH=/data-master/conda/envs/sanity/bin:$PATH
 T=${SLURM_CPUS_PER_TASK:-32}
-echo "node $(hostname) cpu $(lscpu | grep 'Model name' | cut -d: -f2 | xargs) threads $T commit $(git -C $REPO rev-parse --short HEAD)"
+echo "node $(hostname) cpu $(lscpu | grep 'Model name' | cut -d: -f2 | xargs) threads $T commit ${COMMIT:-unknown}"
 mkdir -p "$OUT"
 python $REPO/merfish/01_prepare.py "$CSV" "$OUT" --cells "$NCELLS"
 [ -f "$OUT/timing.tsv" ] || printf "run\tcells\tthreads\tseconds\n" > "$OUT/timing.tsv"
