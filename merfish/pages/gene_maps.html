@@ -1,0 +1,73 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sanity gene maps</title>
+<meta name="claude:search" content="Interactive maps of mouse cortex slices from MERFISH spatial transcriptomics, before and after denoising with Sanity. Pick a mouse and one of 20 genes, and compare cell types, measured expression and denoised expression cell by cell. Tissue scatter plots in blue on white; a spatial gene expression viewer.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#0f1b33;--mut:#4c5a74;--line:#d5dce8;--band:#0b2f6b;--hot:#c60f5a;--zero:#e6e3dd;--soft:#eef3fa}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0a1220;--ink:#e8eefb;--mut:#a5b3cd;--line:#26344f;--band:#0c2247;--hot:#ff6fa5;--zero:#273145;--soft:#131f36}}
+:root[data-theme=light]{color-scheme:light;--bg:#fff;--ink:#0f1b33;--mut:#4c5a74;--line:#d5dce8;--band:#0b2f6b;--hot:#c60f5a;--zero:#e6e3dd;--soft:#eef3fa}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0a1220;--ink:#e8eefb;--mut:#a5b3cd;--line:#26344f;--band:#0c2247;--hot:#ff6fa5;--zero:#273145;--soft:#131f36}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}.in{max-width:1240px;margin:auto}header{background:var(--band);color:#fff}
+h1,h2{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.08;margin:0 0 .4em;text-wrap:balance}h1{font-size:clamp(30px,4.4vw,46px)}h2{font-size:26px}header p{max-width:66ch;margin:0;color:#dbe7ff}
+button,select{font:500 15px "Red Hat Text",system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}select{font-size:16px}
+button[aria-pressed=true]{background:var(--band);color:#fff;border-color:var(--band)}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px}.row>b{flex:0 0 100%;font-weight:700}.row small{flex:0 0 100%;color:var(--mut);font-size:14px;margin-top:-6px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px 26px;border-top:2px solid var(--ink);padding-top:14px;margin:10px 0 22px}.facts b{display:block;font:700 26px/1.1 "Red Hat Display",system-ui}.facts span{font-size:14px;color:var(--mut)}
+.heads,.slice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 18px}.heads{position:sticky;top:0;background:var(--bg);z-index:2;padding:10px 0;border-bottom:1px solid var(--line)}.heads b{display:block}
+.slice{padding:14px 0 20px;border-bottom:1px solid var(--line)}.slice h3{grid-column:1/-1;margin:0;font-size:15px}.slice h3 span{color:var(--mut);font-weight:400}
+canvas{width:100%;display:block;cursor:crosshair}.bar{height:10px;border-radius:5px;margin-top:6px}.tick{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
+#read{position:sticky;bottom:0;background:var(--soft);border-top:2px solid var(--hot);padding:10px max(4vw,16px);z-index:3;font-size:15px;min-height:52px}
+.key button{min-height:36px;padding:0 10px;font-size:14px;display:flex;gap:7px;align-items:center}.key i{width:11px;height:11px;border-radius:50%}.lab{display:none;font-size:13px;color:var(--mut)}
+ul{padding-left:1.2em;max-width:75ch}li{margin:.4em 0}
+@media(max-width:700px){.heads{grid-template-columns:repeat(2,minmax(0,1fr));font-size:14px}.heads>:first-child{display:none}.slice{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.slice figure:nth-of-type(1){grid-column:1/-1}.lab{display:block}}figure{margin:0}
+</style></head><body>
+<header class="band"><div class="in"><h1>Where each gene is active, before and after Sanity</h1><p>Every dot is one real cell in a slice of mouse cortex. Compare the measured map with the denoised one: both use the same colour scale. Tap a cell to read its values.</p></div></header>
+<main class="band"><div class="in">
+<div class="row" id="mice"><b>Mouse</b><button data-m="mouse1_train">Mouse 1 (train file)</button><button data-m="mouse2_test">Mouse 2 (test file)</button></div>
+<div class="row" id="g-variable"><b>12 most variable genes</b><small>Highest true variation between cells according to Sanity, ranks averaged over the two mice.</small></div>
+<div class="row" id="g-spatial"><b>4 genes with a strong spatial pattern (extra)</b><small>Neighbouring cells have similar measured values. Chosen on the raw data, so the choice does not favour Sanity.</small></div>
+<div class="row" id="g-gain"><b>4 genes where denoising helps a lot (extra)</b><small>Largest drop in prediction error on hidden molecules.</small></div>
+<h2 id="name" aria-live="polite">Loading the cells…</h2><div class="facts" id="facts"></div>
+<div class="row"><label for="mode"><b>Measured map shows</b></label><select id="mode"><option value="f">Molecules per 1,000 (same unit as Sanity)</option><option value="n">Raw number of molecules</option><option value="d">Value in your csv file</option></select></div>
+<div class="row key" id="key"><b>Cell types: tap one to isolate it, tap again to show all</b></div>
+<div class="heads"><div><b>Cell type</b></div><div><b id="hm">Measured</b><div class="bar" id="b1"></div><div class="tick" id="t1"></div></div><div><b>After Sanity: molecules per 1,000</b><div class="bar" id="b2"></div><div class="tick" id="t2"></div></div></div>
+<div id="slices"></div>
+<h2 style="margin-top:32px">How to read these maps</h2><ul>
+<li><b>Grey cells in the measured map</b> had no molecule of the gene detected. That can mean "not expressed" or "missed by chance".</li>
+<li><b>Sanity gives those cells a low value instead of zero.</b> The value depends only on how many molecules the cell had in total: the fewer there were, the closer it stays to the gene's average. So shades among the palest cells reflect how well the cell was measured, not biology.</li>
+<li><b>Colours stop at the ends of the scale.</b> The scale runs from the 5th to the 99.5th percentile of Sanity's values in that mouse. Cells beyond it get the end colour.</li>
+<li><b>Slices</b> are 4 per mouse, evenly spaced by slice number among those with at least 3,000 cells. Their orientation is the one in the data.</li></ul>
+</div></main><div id="read" aria-live="polite">Tap any cell to see its type, its count and Sanity's estimate.</div>
+<script>{
+const $=i=>document.getElementById(i),dec=(s,T)=>new T(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer),cache={},st={m:'mouse1_train',g:'Sox10',mode:'f',type:-1,pick:-1};let M,D,off,geo=[],tick=0;
+const get=async u=>cache[u]??=await fetch(u).then(r=>{if(!r.ok)throw Error(u);return r.json()});
+const dark=()=>getComputedStyle(document.documentElement).colorScheme==='dark';
+const R={l:['#dcecf8','#9ccbed','#4c9be0','#1c5cab','#0b2447'],d:['#1b3152','#1f5596','#3a8ad6','#8cc4f2','#f0f8ff']};
+const lut=()=>{const c=R[dark()?'d':'l'].map(h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)));return Array.from({length:64},(_,i)=>{const p=i/63*4,k=Math.min(3,p|0),f=p-k;return`rgb(${c[k].map((a,j)=>Math.round(a+(c[k+1][j]-a)*f))})`})};
+const fmt=v=>v>=100?v.toFixed(0):v>=10?v.toFixed(1):v>=1?v.toFixed(2):v.toFixed(3),name=g=>g==='1-Mar'?'1-Mar (probably Marchf1)':g;
+const val=i=>{const n=D.n[i];return st.mode==='f'?Math.log10(n/M.N[i]*1000):st.mode==='n'?n:n*M.scale[i]};
+function dom1(){const d=M.genes[st.g].domain;if(st.mode==='f')return d;const v=[];for(let i=0;i<D.n.length;i++)if(D.n[i])v.push(val(i));v.sort((a,b)=>a-b);return[0,Math.max(2,v[Math.floor(v.length*.98)]||2)]}
+function draw(){if(!M||!D)return;const L=lut(),cs=getComputedStyle(document.body),zero=getComputedStyle($('z')).color,hot=getComputedStyle($('h')).color,d2=M.genes[st.g].domain,d1=dom1(),col=(v,d)=>L[Math.max(0,Math.min(63,Math.round((v-d[0])/(d[1]-d[0])*63)))];
+ const grad=`linear-gradient(90deg,${R[dark()?'d':'l']})`;$('b1').style.background=$('b2').style.background=grad;const T=(d,log)=>[0,.5,1].map(f=>{const v=d[0]+f*(d[1]-d[0]);return`<span>${fmt(log?10**v:v)}</span>`}).join('');$('t1').innerHTML=T(d1,st.mode==='f');$('t2').innerHTML=T(d2,1);
+ $('hm').textContent={f:'Measured: molecules per 1,000',n:'Measured: raw number of molecules',d:'Measured: value in the csv file'}[st.mode];
+ M.slices.forEach((s,k)=>{const a=off[k],b=off[k+1];let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(let i=a;i<b;i++){x0=Math.min(x0,M.x[i]);x1=Math.max(x1,M.x[i]);y0=Math.min(y0,M.y[i]);y1=Math.max(y1,M.y[i])}
+  document.querySelectorAll(`#s${k} canvas`).forEach((c,p)=>{const w=c.clientWidth,pr=Math.min(3,devicePixelRatio||1),sc=(w-10)/(x1-x0),h=(y1-y0)*sc+10;c.width=w*pr;c.height=h*pr;c.style.height=h+'px';const q=c.getContext('2d');q.scale(pr,pr);geo[k]??=[];geo[k][p]={x0,y1,sc};const r=Math.max(1.05,w/250);
+   const id=[];for(let i=a;i<b;i++)id.push(i);if(p===1)id.sort((i,j)=>D.n[i]&&D.n[j]?val(i)-val(j):D.n[i]-D.n[j]);if(p===2)id.sort((i,j)=>D.x[i]-D.x[j]);
+   for(const i of id){const on=st.type<0||M.t[i]===st.type;q.globalAlpha=on?1:.07;q.fillStyle=p===0?M.colors[M.t[i]]:p===1?(D.n[i]?col(val(i),d1):zero):col(D.x[i]/1000/Math.LN10+3,d2);q.beginPath();q.arc(5+(M.x[i]-x0)*sc,5+(y1-M.y[i])*sc,r,0,7);q.fill()}
+   q.globalAlpha=1;const i=st.pick;if(i>=a&&i<b){q.strokeStyle=hot;q.lineWidth=2.5;q.beginPath();q.arc(5+(M.x[i]-x0)*sc,5+(y1-M.y[i])*sc,r+5,0,7);q.stroke()}})})}
+const redraw=()=>{cancelAnimationFrame(tick);tick=requestAnimationFrame(draw)};
+function read(){const i=st.pick;if(i<0||!D)return;const n=D.n[i],x=D.x[i]/1000,e=D.e[i]/1000,p=v=>fmt(1000*Math.exp(v));$('read').textContent=`${M.types[M.t[i]]} cell, ${M.N[i]} molecules in total. ${name(st.g)}: ${n} molecule${n===1?'':'s'}, so ${fmt(n/M.N[i]*1000)} per 1,000 measured. Sanity: ${p(x)} per 1,000 (likely between ${p(x-e)} and ${p(x+e)}).`}
+async function load(){const key=st.m+st.g;try{const raw=await get(`data/${st.m}.json`),d=await get(`data/${st.m}_${st.g}.json`);if(key!==st.m+st.g)return;
+ M={...raw,x:dec(raw.x,Int16Array),y:dec(raw.y,Int16Array),t:dec(raw.t,Uint8Array),N:dec(raw.N,Uint16Array),scale:dec(raw.scale,Float32Array)};D={n:dec(d.n,Uint16Array),x:dec(d.x,Int16Array),e:dec(d.e,Uint16Array)};off=[0];M.slices.forEach(s=>off.push(off.at(-1)+s.n));
+ for(const k in M.sets){const w=$('g-'+k);if(!w.querySelector('button'))M.sets[k].forEach(g=>{const b=document.createElement('button');b.textContent=g;b.dataset.g=g;w.append(b)})}
+ if(!$('key').querySelector('button'))M.types.forEach((t,i)=>{const b=document.createElement('button'),o=document.createElement('i');o.style.background=M.colors[i];b.append(o,t);b.dataset.t=i;b.setAttribute('aria-pressed',false);$('key').append(b)});
+ const v=M.genes[st.g];$('name').textContent=`${name(st.g)} in ${M.mouse==='mouse1'?'mouse 1':'mouse 2'}`;const pc=q=>Math.round(q*100)+'%';
+ $('facts').innerHTML=[['#'+Math.round(v.rank),'rank by true variation between cells'],[pc(v.frac_zero),'of cells have no molecule of it'],[fmt(v.signal_to_noise),'signal-to-noise (above 1: variation exceeds uncertainty)'],['−'+((1-v.mse_ratio_sanity/v.mse_ratio_raw)*100).toFixed(1)+'%','error when predicting hidden molecules, Sanity versus raw']].map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join('');
+ $('slices').innerHTML=M.slices.map((s,k)=>`<div class="slice" id="s${k}"><h3></h3>${['Cell type','Measured','After Sanity'].map(l=>`<figure><span class="lab">${l}</span><canvas role="img" aria-label="${l} map"></canvas></figure>`).join('')}</div>`).join('');M.slices.forEach((s,k)=>{const h=$('s'+k).firstChild,o=document.createElement('span');h.textContent='Slice '+s.id.split('slice')[1]+' ';o.textContent=s.n.toLocaleString('en')+' cells';h.append(o)});
+ document.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===st.m));document.querySelectorAll('[data-g]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.g===st.g));geo=[];draw();read()}catch(e){$('name').textContent='Could not load this gene. Check the connection and choose it again.'}}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b?.dataset.m){if(b.dataset.m!==st.m){st.m=b.dataset.m;st.pick=-1;$('read').textContent='Tap any cell to see its type, its count and Sanity\'s estimate.';load()}}else if(b?.dataset.g){st.g=b.dataset.g;load()}else if(b?.dataset.t){const t=+b.dataset.t;st.type=st.type===t?-1:t;document.querySelectorAll('[data-t]').forEach(o=>o.setAttribute('aria-pressed',+o.dataset.t===st.type));redraw()}
+ else if(e.target.tagName==='CANVAS'){const s=e.target.closest('.slice'),k=+s.id.slice(1),p=[...s.querySelectorAll('canvas')].indexOf(e.target),g=geo[k][p],r=e.target.getBoundingClientRect(),X=(e.clientX-r.left-5)/g.sc+g.x0,Y=g.y1-(e.clientY-r.top-5)/g.sc;let best=-1,d=1/0;for(let i=off[k];i<off[k+1];i++){if(st.type>=0&&M.t[i]!==st.type)continue;const q=(M.x[i]-X)**2+(M.y[i]-Y)**2;if(q<d){d=q;best=i}}if(Math.sqrt(d)*g.sc<22){st.pick=best;read();redraw()}}});
+$('mode').onchange=e=>{st.mode=e.target.value;redraw()};
+document.body.insertAdjacentHTML('beforeend','<i id="z" hidden style="color:var(--zero)"></i><i id="h" hidden style="color:var(--hot)"></i>');
+let W=innerWidth;addEventListener('resize',()=>{if(innerWidth!==W){W=innerWidth;redraw()}});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redraw);new MutationObserver(redraw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});load();
+}</script></body></html>

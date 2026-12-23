@@ -12,7 +12,7 @@ for d in ["mouse1_train","mouse2_test"]:
         for _ in range(200): f = y - mm - v[j] * (C[:, j] - N * np.exp(y)); y = y - np.clip(f / (1 + v[j] * N * np.exp(y)), -2, 2)
         demo[g] = dict(m=mm, v=float(v[j]), max_err=float(np.abs(y - q).max()))
     red = 1 - t.mse_ratio_sanity / t.mse_ratio_raw; o = t.signal_to_noise > 1
-    o2 = o & ~t.index.isin(top); tm = pd.read_csv(f"{O}/timing.tsv", sep="\t"); bt = pd.read_csv(f"{O}/tables/molecules_per_cell_type.csv").sort_values("median")
+    o2 = o & ~t.index.isin(top); tm = pd.read_csv(f"{O}/timing.tsv", sep="\t", keep_default_na=False); bt = pd.read_csv(f"{O}/tables/molecules_per_cell_type.csv").sort_values("median")
     z = C == 0; j = genes.index("Cldn5"); q = np.asarray(x[j], float); zz = z[:, j]
     out[d] = dict(summary=json.load(open(f"{O}/tables/summary.json")), timing=tm.to_dict("records"), demo=demo,
         error_reduction=dict(all=float(red.median()), top12=float(red[top].median()), top12_range=[float(red[top].min()), float(red[top].max())], other_s2n=float(red[o2].median()), s2n_low=float(red[~o].median())),
