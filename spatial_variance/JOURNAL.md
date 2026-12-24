@@ -17,3 +17,5 @@
 | 25 Dec | Added the expectation-propagation correction to the evidence | without it, summing "each cell given its neighbours" counts neighbours several times: 23% false alarms in the trap S3. With it, evidence within 0.01-0.13 of brute-force sampling on 12 small checks |
 | 25 Dec | Grid of the variance field: om2 in {.05,.2,.6,2} instead of {.03,.1,.3,1,3} | same span of plausible sizes, 20% faster |
 | 25 Dec | Prediction P5 refuted (partial atlas run): plain 3D is worse than 2D; 3D with half of the smooth variation specific to each slice is better than both | each slice has its own level |
+| 25 Dec | Development simulation seed 4, with the corrected evidence | false alarms: S3 1%, S5a 1%, S5f 0%, S2b 0%; still too many in S5c 11% (limit 5%) and S5d 8%; intervals of log v cover about 80% (target 85-95%). Threshold log BF > 1 NOT changed |
+| 25 Dec | Carcinoma sample, NoVaTeST re-implementation run twice with different random splits | 1323 and 1365 genes, 468 in common (paper: 771) |
