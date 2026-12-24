@@ -32,7 +32,7 @@ def one(q):
         else: ls = None
         if ls is not None: o["score"] = ls.sum(); per[m] = np.bincount(d["bj"], ls, minlength=64)
         if a.task == "all" and m in ("M2", "M3"):
-            st = stats(r, n, N); e, Se, l, Sl = state(r, len(n)); keepmaps[m] = np.stack([st[:, 0], np.sqrt(st[:, 1]), e - r["mu"], np.sqrt(Se), l, np.sqrt(Sl)]).astype(np.float32)
+            st = stats(r, n, N); e, Se, l, Sl = state(r, len(n), True); keepmaps[m] = np.stack([st[:, 0], np.sqrt(st[:, 1]), e - r["mu"], np.sqrt(Se), l, np.sqrt(Sl)]).astype(np.float32)
         rows.append(o)
     return t, k, rows, keepmaps, per
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ Scenarios (truth in brackets): what varies, and which law the cells follow.
  S4  smooth variance, flat mean                                                   S5a gamma law instead of log-normal, smooth mean, constant shape
  S5b gamma law, smooth shape (variance varies)                                    S5c on/off cells (20-80% on), smooth mean, constant
  S5d mean with sharp borders, constant variance                                   S5e variance with sharp borders
+ S5f rough mean (exponential law), constant variance
  S6a leakage: gene of a neighbouring type, 10% of the molecules of touching cells leak; own expression constant
  S6b wrong labels: 5% of the cells, taken near the border with another type, express 10x more
  S6c hidden subtypes: two subtypes (3x apart) whose proportion changes in space (true variance varies because the mix varies)
@@ -13,7 +14,7 @@ import argparse, os, time, math, numpy as np, pandas as pd
 from multiprocessing import Pool
 from scipy.spatial import cKDTree
 from ladder import *
-S = "/data-master/runs/2026-12-23-sanity-merfish-luna/mouse1_train"; SC = ["S1", "S2", "S2b", "S3", "S4", "S4b", "S5a", "S5b", "S5c", "S5d", "S5e", "S6a", "S6b", "S6c"]; VARIES = {"S1", "S4", "S4b", "S5b", "S5e", "S6c"}
+S = "/data-master/runs/2026-12-23-sanity-merfish-luna/mouse1_train"; SC = ["S1", "S2", "S2b", "S3", "S4", "S4b", "S5a", "S5b", "S5c", "S5d", "S5e", "S5f", "S6a", "S6b", "S6c"]; VARIES = {"S1", "S4", "S4b", "S5b", "S5e", "S6c"}
 def gp(rng, blocks, P, size, L, kind):
     out = np.zeros(len(P))
     for i in blocks: K = corr(cdist(P[i], P[i]), L, kind); out[i] = np.linalg.cholesky(K + 1e-6 * np.eye(len(i))) @ rng.normal(size=len(i))
@@ -21,7 +22,8 @@ def gp(rng, blocks, P, size, L, kind):
 def simulate(sc, rng, W, mean_count, tau2, Ls, v0, om2, Lh):
     """Returns counts, true x (log expression), true log-variance field (deviation from its mean), true smooth mean."""
     P, bl, N = W["P"], W["geo"].blocks, W["N"]; C = len(P); s = np.zeros(C); h = np.zeros(C); e = None; lv = math.log(v0)
-    if sc in ("S1", "S3", "S5a", "S5b", "S5c"): s = gp(rng, bl, P, tau2, Ls, "exp")
+    if sc in ("S1", "S3", "S5a", "S5b", "S5c"): s = gp(rng, bl, P, tau2, Ls, "m32")
+    if sc == "S5f": s = gp(rng, bl, P, tau2, Ls, "exp")
     if sc in ("S1", "S4", "S4b", "S5b"): h = gp(rng, bl, P, om2, Lh, "m32")
     if sc in ("S5d", "S5e"): b = np.sign(gp(rng, bl, P, 1, 800., "m32")); s, h = (b * math.sqrt(tau2), h) if sc == "S5d" else (s, b * math.sqrt(om2))
     v = np.exp(lv + h); z = rng.normal(size=C)
@@ -47,13 +49,13 @@ if __name__ == "__main__":
         W[t] = dict(P=XY[i], geo=Geometry(XY[i], b[i]), N=m.N.to_numpy()[i].astype(float), leak=leak, border=d < np.quantile(d, .3), idx=i); W[t]["geo"].warm()
     def one(q):
         sc, t, r = q; rng = np.random.default_rng([a.seed, SC.index(sc), a.types.split(",").index(t), r]); w = W[t]; t0 = time.time()
-        par = dict(mean_count=float(np.exp(rng.uniform(math.log(.1), math.log(10)))), tau2=float(np.exp(rng.uniform(math.log(.1), math.log(2)))), Ls=float(rng.choice([60., 120., 240., 480., 960.])), v0=float(np.exp(rng.uniform(math.log(.1), math.log(1.5)))), om2=float(rng.choice([.1, .3, 1.])), Lh=float(rng.choice([200., 400., 800.])))
+        par = dict(mean_count=float(np.exp(rng.uniform(math.log(.1), math.log(10)))), tau2=float(np.exp(rng.uniform(math.log(.1), math.log(2)))), Ls=float(rng.choice([100., 200., 400., 800.])), v0=float(np.exp(rng.uniform(math.log(.1), math.log(1.5)))), om2=float(rng.choice([.1, .3, 1.])), Lh=float(rng.choice([200., 400., 800.])))
         n, x, h, s = simulate(sc, rng, w, **par); N = w["N"]; f = ladder(n, N, w["geo"]); o = dict(scenario=sc, type=t, rep=r, varies=sc in VARIES, realised=n.mean(), **{"true_" + k: v for k, v in par.items()})
         for M, z in f.items():
-            st = stats(z, n, N); e, Se, l, Sl = state(z, len(n)); u = st[:, 0]; sd = np.sqrt(st[:, 1])
+            st = stats(z, n, N); e, Se, l, Sl = state(z, len(n), True); u = st[:, 0]; sd = np.sqrt(st[:, 1])
             o.update({f"{M}_elbo": z["elbo"], f"{M}_v": math.exp(z["lv"]), f"{M}_tau2": z["tau2"], f"{M}_om2": z["om2"], f"{M}_Ls": z["Ls"], f"{M}_Lh": z["Lh"], f"{M}_conv": z["conv"], f"{M}_rmse_x": float(np.sqrt(((u - x)**2).mean())), f"{M}_err_rate": float((N * (st[:, 2] - np.exp(x))**2).mean() / np.exp(x).mean()), f"{M}_cover_x": float((np.abs(u - x) < 1.645 * sd).mean())})
             if M != "M1": sv = e - e.mean(); o[f"{M}_corr_s"] = float(np.corrcoef(sv, s)[0, 1]) if s.std() > 0 and sv.std() > 1e-9 else np.nan
-            if M == "M3": o["lbf"] = z["lbf"]; lh = l; dv = lh - (h + math.log(par["v0"]) if sc in ("S1", "S4", "S4b", "S5b", "S5e", "S3", "S2b", "S5a", "S5d") else lh); o.update(M3_corr_h=float(np.corrcoef(l, h)[0, 1]) if h.std() > 0 and l.std() > 1e-9 else np.nan, M3_sd_h=float(l.std()), true_sd_h=float(h.std()), M3_rmse_h=float(np.sqrt(((l - l.mean() - h)**2).mean())), M3_cover_h=float((np.abs(l - l.mean() - h) < 1.645 * np.sqrt(Sl)).mean()), M3_bias_lv=float(dv.mean()))
+            if M == "M3": o["lbf"] = z["lbf"]; lh = l; dv = lh - (h + math.log(par["v0"]) if sc in ("S1", "S4", "S4b", "S5b", "S5e", "S3", "S2b", "S5a", "S5d", "S5f") else lh); o.update(M3_corr_h=float(np.corrcoef(l, h)[0, 1]) if h.std() > 0 and l.std() > 1e-9 else np.nan, M3_sd_h=float(l.std()), true_sd_h=float(h.std()), M3_rmse_h=float(np.sqrt(((l - l.mean() - h)**2).mean())), M3_cover_h=float((np.abs(l - l.mean() - h) < 1.645 * np.sqrt(Sl)).mean()), M3_bias_lv=float(dv.mean()))
         o["seconds"] = time.time() - t0; return o, (n.astype(np.int32), x.astype(np.float32), h.astype(np.float32)) if a.save else None
     a0, b0 = map(int, a.part.split("/")); tasks = [(sc, t, r) for t in sorted(W, key=lambda t: -len(W[t]["P"])) for sc in a.scen.split(",") for r in range(a.reps)][a0::b0]; t0 = time.time(); R = []; keep = {}
     with Pool(int(os.environ.get("SLURM_CPUS_PER_TASK", 4))) as pool:

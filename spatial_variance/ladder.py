@@ -51,7 +51,7 @@ def average_variance_field(n, N, geo, a):
             prev = r["elbo"]; best = max(best, prev)
     E = np.array([f[2]["elbo"] for f in fits]); K = len(OM) * len(LHG); lp = E + np.log(np.r_[.5, np.full(len(E) - 1, .5 / K)]); w = np.exp(lp - lp.max()); w /= w.sum()
     lbf = float(np.log(np.exp(E[1:] - E[1:].max()).sum() / K) + E[1:].max() - E[0]); k = int(E.argmax()); r = dict(fits[k][2]); keep = [(float(q), f[2]) for q, f in zip(w, fits) if q > 1e-3]; z = sum(q for q, _ in keep)
-    r.update(mix=[(q / z, f) for q, f in keep], lbf=lbf, p_varies=float(1 - w[0]), om2=float(sum(q * f[0] for q, f in zip(w, fits))), elbo=float(np.logaddexp(E[0], E[0] + lbf) - math.log(2)), Lh=fits[int(E[1:].argmax()) + 1][1], conv=all(f[2]["conv"] for f in fits))
+    wv = w[1:] / w[1:].sum(); r.update(mix=[(q / z, f) for q, f in keep], mixv=[(float(q), f[2]) for q, f in zip(wv, fits[1:]) if q > 1e-3], lbf=lbf, p_varies=float(1 - w[0]), om2=float(sum(q * f[0] for q, f in zip(w, fits))), elbo=float(np.logaddexp(E[0], E[0] + lbf) - math.log(2)), Lh=fits[int(E[1:].argmax()) + 1][1], conv=all(f[2]["conv"] for f in fits))
     return r
 
 @njit(cache=True)
@@ -86,8 +86,8 @@ def combine(parts):     # moments of a mixture: parts = [(weight, mean, variance
     m = sum(w * a for w, a, _ in parts); return m, sum(w * (v + (a - m)**2) for w, a, v in parts)
 def state1(r, n):
     z = np.zeros(n); s, h = r["fs"], r["fh"]; return r["mu"] + (s.m if s else z), (s.S if s else z), r["lv"] + (h.m if h else z), (h.S if h else z)
-def state(r, n):     # smooth mean and log-variance of each fitted cell, with their uncertainty
-    P = [(w, state1(f, n)) for w, f in mix(r)]; return *combine([(w, p[0], p[1]) for w, p in P]), *combine([(w, p[2], p[3]) for w, p in P])
+def state(r, n, maps=False):     # smooth mean and log-variance of each fitted cell, with their uncertainty. maps=True: given that v may vary (without the 'exactly constant' point)
+    P = [(w, state1(f, n)) for w, f in (r.get("mixv") if maps and r.get("mixv") else mix(r))]; return *combine([(w, p[0], p[1]) for w, p in P]), *combine([(w, p[2], p[3]) for w, p in P])
 def stats(r, n, N):
     P = [(w, posterior_stats(n.astype(float), np.log(N), LG[n.astype(int)], *state1(f, len(n)), _t, _lw, ZQ, WQ)) for w, f in mix(r)]; m, v = combine([(w, p[:, 0], p[:, 1]) for w, p in P]); return np.stack([m, v, sum(w * p[:, 2] for w, p in P)], 1)
 def state_new(r, geo):
