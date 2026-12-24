@@ -25,7 +25,7 @@ def one(q):
     if n.sum() < 20: return t, k, [], {}, None
     fits = ladder(n, N, d["geo"]); fits = {"M0": M0[k], **fits}; per = {}
     for m, r in fits.items():
-        o = dict(type=t, gene=genes[j], model=m, cells=len(i), mean_count=n.mean(), seconds=time.time() - t0, **{x: r[x] for x in ("mu", "lv", "tau2", "om2", "Ls", "Lh", "elbo", "it", "conv")})
+        o = dict(type=t, gene=genes[j], model=m, cells=len(i), mean_count=n.mean(), seconds=time.time() - t0, **{x: r[x] for x in ("mu", "lv", "tau2", "om2", "Ls", "Lh", "elbo", "it", "conv")}, lbf=r.get("lbf", np.nan))
         if a.task == "cells": nn = Cn[d["j"], j]; ls = score_cells(r, d["geo"], nn, NT[d["j"]]); o["ntest"] = len(nn)
         elif a.task == "half":
             bb = Cn[i, j] - A[i, j]; NB = NT[i] - NA[i]; ls = score_molecules(r, n, bb, N, NB); st = stats(r, n, N); o["ntest"] = len(bb); o["err"] = float((((bb - NB * st[:, 2])**2 - bb) / NB).mean())

@@ -31,11 +31,25 @@ def ladder(n, N, geo, models=("M1", "M2", "M3")):
     out = {"M1": fit(n, N)}; out["M1"]["Ls"] = out["M1"]["Lh"] = np.nan; I = lambda r: dict(mu=r["mu"], lv=r["lv"], tau2=r["tau2"], om2=r["om2"] or None, fs=r["fs"], fh=r["fh"])
     if "M2" in models:
         L, r = climb(lambda L, w: fit(n, N, geo.blocks, geo.R(0, L), init=I(w) if w else None, iters=80), LS, 120.); r["Ls"], r["Lh"] = L, np.nan; out["M2"] = r
-    if "M3" in models:
-        a = out["M2"]
-        def f(L, w): i = I(w or a); i["om2"] = max(i["om2"] or 0.2, .02); i["fh"] = w["fh"] if w else None; return fit(n, N, geo.blocks, geo.R(0, a["Ls"]), geo.R(1, L), init=i, iters=100)
-        L, r = climb(f, LH, 400.); r["Ls"], r["Lh"] = a["Ls"], L; out["M3"] = r
+    if "M3" in models: out["M3"] = average_variance_field(n, N, geo, out["M2"])
     return out
+
+OM = [.03, .1, .3, 1., 3.]; LHG = [200., 400., 800., 1600.]      # sizes and ranges of the variance field that are averaged over
+def average_variance_field(n, N, geo, a):
+    """Sanity averages over a grid of variances instead of choosing one. Same idea here for the size om2 and the range L_h of the variance field:
+    every grid point is fitted and weighted by its evidence exp(ELBO), with equal prior weights; the prior probability of 'no variation' (M2) is 1/2.
+    bf = evidence of 'v varies' / evidence of 'v constant'. Maps are averaged over all points, 'constant' included, so weak data give wide error bars."""
+    fits = [(0.0, np.nan, a)]; best = a["elbo"]
+    for L in LHG:
+        w = a; prev = -np.inf
+        for o in OM:
+            i = dict(mu=w["mu"], lv=w["lv"], tau2=w["tau2"], om2=o, fs=w["fs"], fh=w["fh"]); r = fit(n, N, geo.blocks, geo.R(0, a["Ls"]), geo.R(1, L), init=i, iters=60, tol=1e-2, hold_om2=True); r["Ls"], r["Lh"] = a["Ls"], L; fits.append((o, L, r)); w = r
+            if r["elbo"] < prev and r["elbo"] < best - 8: break        # larger sizes are only worse
+            prev = r["elbo"]; best = max(best, prev)
+    E = np.array([f[2]["elbo"] for f in fits]); K = len(OM) * len(LHG); lp = E + np.log(np.r_[.5, np.full(len(E) - 1, .5 / K)]); w = np.exp(lp - lp.max()); w /= w.sum()
+    lbf = float(np.log(np.exp(E[1:] - E[1:].max()).sum() / K) + E[1:].max() - E[0]); k = int(E.argmax()); r = dict(fits[k][2]); keep = [(float(q), f[2]) for q, f in zip(w, fits) if q > 1e-3]; z = sum(q for q, _ in keep)
+    r.update(mix=[(q / z, f) for q, f in keep], lbf=lbf, p_varies=float(1 - w[0]), om2=float(sum(q * f[0] for q, f in zip(w, fits))), elbo=float(np.logaddexp(E[0], E[0] + lbf) - math.log(2)), Lh=fits[int(E[1:].argmax()) + 1][1], conv=all(f[2]["conv"] for f in fits))
+    return r
 
 @njit(cache=True)
 def posterior_stats(n, lN, lg, eta, Se, lv, Sh, t, lw, zq, wq):
@@ -64,9 +78,15 @@ def log_hidden_molecules(a, b, lNA, lNB, lga, lgab, eta, Se, lv, Sh, t, lw, zq, 
     return o
 
 LG = np.array([math.lgamma(k + 1) for k in range(20000)])
-def state(r, n):     # what the fit says about each fitted cell
+def mix(r): return r.get("mix") or [(1.0, r)]
+def combine(parts):     # moments of a mixture: parts = [(weight, mean, variance)]
+    m = sum(w * a for w, a, _ in parts); return m, sum(w * (v + (a - m)**2) for w, a, v in parts)
+def state1(r, n):
     z = np.zeros(n); s, h = r["fs"], r["fh"]; return r["mu"] + (s.m if s else z), (s.S if s else z), r["lv"] + (h.m if h else z), (h.S if h else z)
-def stats(r, n, N): return posterior_stats(n.astype(float), np.log(N), LG[n.astype(int)], *state(r, len(n)), _t, _lw, ZQ, WQ)
+def state(r, n):     # smooth mean and log-variance of each fitted cell, with their uncertainty
+    P = [(w, state1(f, n)) for w, f in mix(r)]; return *combine([(w, p[0], p[1]) for w, p in P]), *combine([(w, p[2], p[3]) for w, p in P])
+def stats(r, n, N):
+    P = [(w, posterior_stats(n.astype(float), np.log(N), LG[n.astype(int)], *state1(f, len(n)), _t, _lw, ZQ, WQ)) for w, f in mix(r)]; m, v = combine([(w, p[:, 0], p[:, 1]) for w, p in P]); return np.stack([m, v, sum(w * p[:, 2] for w, p in P)], 1)
 def state_new(r, geo):
     m = geo.nnew; e, Se, l, Sl = np.full(m, r["mu"]), np.zeros(m), np.full(m, r["lv"]), np.zeros(m)
     for F, w, L, a, b in ((r["fs"], 0, r["Ls"], e, Se), (r["fh"], 1, r["Lh"], l, Sl)):
@@ -74,5 +94,6 @@ def state_new(r, geo):
             b[:] = F.size
             for j, (mm, vv) in zip(geo.new, F.predict(geo.Rx(w, L))): a[j] += mm; b[j] = vv
     return e, Se, l, Sl
-def score_cells(r, geo, nnew, Nnew): return log_predictive(nnew.astype(float), np.log(Nnew), LG[nnew.astype(int)], *state_new(r, geo), _t, _lw, ZQ, WQ)
-def score_molecules(r, a, b, NA, NB): return log_hidden_molecules(a.astype(float), b.astype(float), np.log(NA), np.log(NB), LG[a.astype(int)], LG[(a + b).astype(int)], *state(r, len(a)), _t, _lw, ZQ, WQ)
+def lmix(L): L = np.array(L); m = L.max(0); return m + np.log(np.exp(L - m).sum(0))
+def score_cells(r, geo, nnew, Nnew): return lmix([math.log(w) + log_predictive(nnew.astype(float), np.log(Nnew), LG[nnew.astype(int)], *state_new(f, geo), _t, _lw, ZQ, WQ) for w, f in mix(r)])
+def score_molecules(r, a, b, NA, NB): return lmix([math.log(w) + log_hidden_molecules(a.astype(float), b.astype(float), np.log(NA), np.log(NB), LG[a.astype(int)], LG[(a + b).astype(int)], *state1(f, len(a)), _t, _lw, ZQ, WQ) for w, f in mix(r)])

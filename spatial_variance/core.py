@@ -104,7 +104,7 @@ class Field:
 def moments(n, N):
     r = n.sum() / N.sum(); v = max(((n - N * r)**2 - n).sum() / max(((N * r)**2).sum(), 1e-12), 0.02); v = min(math.log1p(v), 3.0); return math.log(max(r, 1e-9)) - v / 2, math.log(v)
 
-def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2=None, om2=None, fixed=False):
+def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2=None, om2=None, fixed=False, hold_om2=False):
     """Rs / Rh: lists of correlation matrices per block (None = field absent). fixed=True keeps mu, lv, tau2, om2 at their initial values."""
     n = n.astype(float); lN = np.log(N); lg = np.array([math.lgamma(a + 1) for a in n]); C = len(n); z = np.zeros(C)
     mu, lv = moments(n, N) if init is None else (init["mu"], init["lv"])
@@ -129,7 +129,7 @@ def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2
             if not fixed and it > 1: fs.size = float(np.clip(fs.size * np.clip((fs.quad + 1e-9) / max(fs.df, 1e-9), .2, 5), 1e-6, 20))
         if fh:
             fh.sites(T[:, 3], -T[:, 4], min(rho, .7)); lv += np.clip(fh.solve(not fixed), -1, 1)
-            if not fixed and it > 1: fh.size = float(np.clip(fh.size * np.clip((fh.quad + 1e-9) / max(fh.df, 1e-9), .2, 5), 1e-6, 20))
+            if not fixed and not hold_om2 and it > 1: fh.size = float(np.clip(fh.size * np.clip((fh.quad + 1e-9) / max(fh.df, 1e-9), .2, 5), 1e-6, 20))
         elif not fixed:
             H = -T[:, 4].sum(); G = T[:, 3].sum(); lv = float(np.clip(lv + np.clip(G / H if H > 1e-6 else np.sign(G) * .5, -1, 1), -9, 4))
     return dict(mu=mu, lv=lv, tau2=fs.size if fs else 0.0, om2=fh.size if fh else 0.0, elbo=elbo, fs=fs, fh=fh, it=it, conv=conv, T=T, trace=trace)
