@@ -112,11 +112,16 @@ class Field:
         d = num / den if shift else 0.0; s.w = []
         for i, Li, U, a, y in keep:
             w = z * (Li.T @ (y - d * a)); s.w.append((w, Li)); s.m[i] = U @ w; quad += w @ w / z; A = U @ Li.T; s.Sb[i] = z * (A * A).sum(1); s.res[i] = z * np.maximum(1 - (U * U).sum(1), 0); s.S[i] = s.Sb[i] + s.res[i]
-        s.b = s.b - d * s.lam; s.df = M - tr; s.quad = float(quad); s.kl = 0.5 * (ld - s.df + s.quad)
+        s.b = s.b - d * s.lam; s.df = M - tr; s.quad = float(quad); s.kl = 0.5 * (ld - s.df + s.quad); s.ld = ld
         return d
     def without_self(s):
         """Mean and variance of the field at each cell when the cell's own count is taken out."""
         q = np.maximum(1 - s.lam * s.Sb, 1e-3); return (s.m - s.Sb * s.b) / q, s.Sb / q + s.res
+    def joint_correction(s):
+        """Turns the sum of 'each cell given its neighbours' into the evidence of all cells together (expectation-propagation evidence):
+        log of the Gaussian normaliser of the whole field, minus the same quantity counted cell by cell."""
+        q = np.maximum(1 - s.lam * s.Sb, 1e-3); S = np.maximum(s.Sb / q, 1e-12); m = (s.m - s.Sb * s.b) / q; g = -.5 * np.log1p(s.lam * S) + .5 * (s.b + m / S)**2 / (s.lam + 1 / S) - .5 * m * m / S
+        return .5 * float(s.b @ s.m) - .5 * s.ld - float(g.sum())
     def predict(s, Ux): return [(U @ w, s.size * np.maximum(1 - (U * U).sum(1), 0) + s.size * ((U @ Li.T)**2).sum(1)) for (w, Li), U in zip(s.w, Ux)]
 
 def moments(n, N):
@@ -138,7 +143,7 @@ def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2
     for it in range(iters):
         T = expected_terms(n, lN, lg, mu, fs.m if fs else z, fs.S if fs else z, lv, fh.m if fh else z, fh.S if fh else z, fh is not None, _t, _lw, ZQ, WQ)
         if fh and cavity:
-            H3 = variance_terms(n, lN, lg, mu, *(fs.without_self() if fs else (z, z)), lv, fh.m, fh.S, _t, _lw, ZQ, WQ); gh, hh = H3[:, 1], H3[:, 2]; elbo = H3[:, 0].sum() - fh.kl if it else -np.inf      # predictive evidence
+            H3 = variance_terms(n, lN, lg, mu, *(fs.without_self() if fs else (z, z)), lv, fh.m, fh.S, _t, _lw, ZQ, WQ); gh, hh = H3[:, 1], H3[:, 2]; elbo = H3[:, 0].sum() - fh.kl + (fs.joint_correction() if fs else 0) if it else -np.inf
         else: gh, hh = T[:, 3], T[:, 4]; elbo = T[:, 0].sum() - (fs.kl if fs else 0) - (fh.kl if fh else 0) if it else -np.inf
         trace.append(elbo)
         if it > 3 and abs(elbo - last) < tol and abs(elbo - trace[-3]) < 2 * tol: conv = True; break

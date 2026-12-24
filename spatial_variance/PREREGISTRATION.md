@@ -1,5 +1,5 @@
 # Fixed before opening mouse 2, the final simulations and the atlas (2026-12-25)
-Development used: mouse 1 (all), simulations with seeds 1, 2 and 3 (final simulations: seed 100). Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.
+Development used: mouse 1 (all), simulations with seeds 1 to 4 (final simulations: seed 100). Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.
 
 ## Main scores (agreed with the user)
 1. Hidden cells: sum over 10% hidden cells of log p(count), per gene x type. Hidden molecules: log p(hidden half | visible half).
@@ -9,7 +9,7 @@ Development used: mouse 1 (all), simulations with seeds 1, 2 and 3 (final simula
 Reported without a pass mark, because they are situations where we expect to be fooled: S5d (sharp borders), S6a (leakage), S6b (wrong labels), S6c (hidden subtypes).
 
 ## Fixed choices
-- Kernels Matern 3/2 for both fields. L_s in {100,200,400,800,1600} um by evidence; variance field averaged over om2 in {.03,.1,.3,1,3} x L_h in {200,400,800,1600} um.
+- Kernels Matern 3/2 for both fields. L_s in {100,200,400,800,1600} um by evidence; variance field averaged over om2 in {.05,.2,.6,2} x L_h in {200,400,800,1600} um.
 - "v varies" is declared when log Bayes factor > 1 (prior probability 1/2 for constant v). Chosen on simulation seed 1.
 - A ladder step is kept if its total hidden-cell score beats the previous step with a 95% interval above 0 (bootstrap over slices).
 - Gene x type pairs with fewer than 20 molecules are skipped by every method.

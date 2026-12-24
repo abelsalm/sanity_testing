@@ -14,3 +14,6 @@
 | 25 Dec | NoVaTeST's test is unstable | 20 sets of random splits on their data: 0 genes in 4 cases, 485-725 in 16. The smallest p-value of 10 pairs is 0.002, so ~511 of 13,079 genes must reach it together |
 | 25 Dec | Variance step judges each cell against the prediction of its neighbours only (cell taken out), instead of the smooth curve that has seen it | v was over-estimated and over-confident when the mean varies at short range. Hard MCMC cases: bias of log v +0.35 -> +0.09, sd ratio 0.75 -> 0.95; simulated coverage S1 was 0.67 |
 | 25 Dec | Development simulations: seeds 1, 2, 3. Final simulations will use seed 100 | the change above was made after seeing seeds 1 and 2 |
+| 25 Dec | Added the expectation-propagation correction to the evidence | without it, summing "each cell given its neighbours" counts neighbours several times: 23% false alarms in the trap S3. With it, evidence within 0.01-0.13 of brute-force sampling on 12 small checks |
+| 25 Dec | Grid of the variance field: om2 in {.05,.2,.6,2} instead of {.03,.1,.3,1,3} | same span of plausible sizes, 20% faster |
+| 25 Dec | Prediction P5 refuted (partial atlas run): plain 3D is worse than 2D; 3D with half of the smooth variation specific to each slice is better than both | each slice has its own level |
