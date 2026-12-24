@@ -43,7 +43,7 @@ def average_variance_field(n, N, geo, a):
     every grid point is fitted and weighted by its evidence exp(ELBO), with equal prior weights; the prior probability of 'no variation' (M2) is 1/2.
     bf = evidence of 'v varies' / evidence of 'v constant'. Maps are averaged over all points, 'constant' included, so weak data give wide error bars."""
     ref = fit(n, N, geo.blocks, geo.R(0, a["Ls"]), geo.R(1, LHG[-1]), init=dict(mu=a["mu"], lv=a["lv"], tau2=a["tau2"], om2=1e-6, fs=a["fs"], fh=None), iters=60, tol=1e-2, hold_om2=True)      # constant variance, scored the same way
-    ref["Ls"], ref["Lh"] = a["Ls"], np.nan; fits = [(0.0, np.nan, ref)]; best = ref["elbo"]
+    ref["Ls"], ref["Lh"] = a["Ls"], LHG[-1]; fits = [(0.0, np.nan, ref)]; best = ref["elbo"]
     for L in LHG:
         w = a; prev = -np.inf
         for o in OM:
