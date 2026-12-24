@@ -2,22 +2,25 @@
 import math, numpy as np
 from numba import njit
 from scipy.spatial.distance import cdist
-from core import _cell, _t, _lw, ZQ, WQ, corr, fit, log_predictive
-LS, LH = [30., 60., 120., 240., 480., 960., 1920.], [100., 200., 400., 800., 1600., 3200.]
+from core import _cell, _t, _lw, ZQ, WQ, basis, corr, fit, log_predictive
+LS = [100., 200., 400., 800., 1600.]
 
 class Geometry:
-    """Positions of the cells of one type; correlation matrices per block are computed once per range and shared by all genes."""
-    def __init__(g, P, block, Pnew=None, bnew=None, kind_s="exp", kind_h="m32"):
-        g.kind = (kind_s, kind_h); g.n = len(P); u = np.unique(block); g.blocks = [np.where(block == b)[0] for b in u]; g.D = [cdist(P[i], P[i]) for i in g.blocks]; g.cache = {}; g.new = None
-        if Pnew is not None:
-            g.new = [np.where(bnew == b)[0] for b in u]; g.Dx = [cdist(Pnew[j], P[i]) for i, j in zip(g.blocks, g.new)]; g.nnew = len(Pnew); g.orphan = ~np.isin(bnew, u)
+    """Positions of the cells of one type; spatial patterns per block are computed once per range and shared by all genes."""
+    def __init__(g, P, block, Pnew=None, bnew=None, kind_s="m32", kind_h="m32", tol=0.02):
+        g.kind, g.tol, g.n = (kind_s, kind_h), tol, len(P); u = np.unique(block); g.blocks = [np.where(block == b)[0] for b in u]; g.P = [P[i] for i in g.blocks]; g.cache, g.nc = {}, {}; g.new = None
+        if Pnew is not None: g.new = [np.where(bnew == b)[0] for b in u]; g.Pn = [Pnew[j] for j in g.new]; g.nnew = len(Pnew)
+    def key(g, w, L): return (g.kind[w], L)
+    def compute(g, w, L):
+        q = [basis(corr(cdist(p, p), L, g.kind[w]), g.tol) for p in g.P]; return [a for a, _ in q], [corr(cdist(pn, p), L, g.kind[w]) @ v for pn, p, (_, v) in zip(g.Pn, g.P, q)] if g.new is not None else None
     def R(g, w, L):
-        if (w, L) not in g.cache: g.cache[w, L] = [corr(d, L, g.kind[w]) for d in g.D]
-        return g.cache[w, L]
-    def Rx(g, w, L): return [corr(d, L, g.kind[w]) for d in g.Dx]
-    def warm(g):
-        for L in LS: g.R(0, L)
-        for L in LH: g.R(1, L)
+        k = g.key(w, L)
+        if k not in g.cache: g.cache[k], g.nc[k] = g.compute(w, L)
+        return g.cache[k]
+    def Rx(g, w, L): g.R(w, L); return g.nc[g.key(w, L)]
+    def warm(g, pool=None):
+        for w, G in ((0, LS), (1, LHG)):
+            for L in G: g.R(w, L)
 
 def climb(f, grid, start):
     """Hill climbing on a grid of ranges: best evidence bound."""
@@ -30,7 +33,7 @@ def climb(f, grid, start):
 def ladder(n, N, geo, models=("M1", "M2", "M3")):
     out = {"M1": fit(n, N)}; out["M1"]["Ls"] = out["M1"]["Lh"] = np.nan; I = lambda r: dict(mu=r["mu"], lv=r["lv"], tau2=r["tau2"], om2=r["om2"] or None, fs=r["fs"], fh=r["fh"])
     if "M2" in models:
-        L, r = climb(lambda L, w: fit(n, N, geo.blocks, geo.R(0, L), init=I(w) if w else None, iters=80), LS, 120.); r["Ls"], r["Lh"] = L, np.nan; out["M2"] = r
+        L, r = climb(lambda L, w: fit(n, N, geo.blocks, geo.R(0, L), init=I(w) if w else None, iters=80), LS, 400.); r["Ls"], r["Lh"] = L, np.nan; out["M2"] = r
     if "M3" in models: out["M3"] = average_variance_field(n, N, geo, out["M2"])
     return out
 

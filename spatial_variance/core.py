@@ -14,10 +14,11 @@ Models: M1 = no field, M2 = s only, M3 = s and h. M0 (Sanity's prior) = M1 with 
 """
 import numpy as np, math
 from numba import njit
-from scipy.linalg import cholesky, solve_triangular
+from scipy.linalg.lapack import dpotrf, dtrtri
+from scipy.linalg.blas import dsyrk
 from numpy.polynomial.hermite import hermgauss
 _t, _w = hermgauss(20); _lw = np.log(_w) + _t**2
-_tq, _wq = hermgauss(5); ZQ, WQ = _tq * math.sqrt(2), _wq / math.sqrt(math.pi)      # nodes for averages over q(s) and q(h)
+_tq, _wq = hermgauss(3); ZQ, WQ = _tq * math.sqrt(2), _wq / math.sqrt(math.pi)      # nodes for averages over q(s) and q(h)
 
 @njit(cache=True, fastmath=False)
 def _cell(n, lam, v, lg, t, lw):
@@ -77,45 +78,47 @@ def corr(D, L, kind="exp"):
     if kind == "rbf": return np.exp(-0.5 * (D / L)**2) + 1e-6 * (D == 0)
     raise ValueError(kind)
 
+def basis(R, tol=0.02):
+    """Main spatial patterns of a correlation matrix: R ~ U U', keeping 1 - tol of the variance. Returns U and what links new cells to the patterns."""
+    e, V = np.linalg.eigh(R); e, V = e[::-1], V[:, ::-1]; k = int(np.searchsorted(np.cumsum(e), (1 - tol) * e.sum()) + 1); k = min(k, len(e)); e, V = np.maximum(e[:k], 1e-10), V[:, :k]
+    return np.asfortranarray(V * np.sqrt(e)), V / np.sqrt(e)
+
 class Field:
-    """Gaussian field over independent blocks with q = N(m, S), S = (K^-1 + diag(lam))^-1, m = S b."""
-    def __init__(s, blocks, Rs, size, n): s.blocks, s.Rs, s.size = blocks, Rs, size; s.m = np.zeros(n); s.S = np.full(n, size); s.lam = np.full(n, 1e-8); s.b = np.zeros(n); s.kl = 0.0; s.df = 0.0; s.quad = 0.0
+    """Gaussian field f = U w over independent blocks, w ~ Normal(0, size). Sites: each cell brings a precision lam and a linear term b (its Gaussian summary).
+    Posterior of w: covariance size * B^-1 with B = I + size U' diag(lam) U. The variance left out by the basis is added back to the uncertainty."""
+    def __init__(s, blocks, Us, size, n):
+        s.blocks, s.Us, s.size = blocks, Us, size; s.m = np.zeros(n); s.S = np.full(n, size); s.lam = np.full(n, 1e-8); s.b = np.zeros(n); s.kl = s.df = s.quad = 0.0; s.keep = None
+    def copy_state(s, o): s.m, s.S, s.lam, s.b = o.m.copy(), o.S.copy(), o.lam.copy(), o.b.copy()
     def sites(s, g, neg_h, rho=1.0):
         ln = np.maximum(neg_h, 1e-8); s.b = (1 - rho) * s.b + rho * (ln * s.m + g); s.lam = (1 - rho) * s.lam + rho * ln
     def solve(s, shift=True):
-        """Posterior for the current sites. Returns the GLS correction of the constant that multiplies this field (0 if shift is False)."""
-        num = den = ld = 0.0; keep = []
-        for i, R in zip(s.blocks, s.Rs):
-            l = np.sqrt(s.lam[i]); K = s.size * R; B = l[:, None] * K * l[None]; B[np.diag_indices(len(i))] += 1; L = cholesky(B, lower=True, overwrite_a=True, check_finite=False)
-            V = solve_triangular(L, l[:, None] * K, lower=True, check_finite=False); u1 = solve_triangular(L, l, lower=True, check_finite=False); uy = solve_triangular(L, s.b[i] / l, lower=True, check_finite=False)
-            num += u1 @ uy; den += u1 @ u1; ld += 2 * np.log(np.diag(L)).sum(); keep.append((i, L, V, u1, uy))
-        d = num / den if shift else 0.0
-        for i, L, V, u1, uy in keep:
-            s.S[i] = np.maximum(s.size * 1.0 - (V * V).sum(0), 1e-12); s.m[i] = V.T @ (uy - d * u1)
-        s.b = s.b - d * s.lam
-        s.df = float(s.lam @ s.S); s.quad = float(s.m @ (s.b - s.lam * s.m)); s.kl = 0.5 * (ld - s.df + s.quad); s.keep = keep
+        """Posterior for the current sites. Returns the generalised-least-squares correction of the constant this field is added to."""
+        num = den = ld = tr = quad = 0.0; M = 0; keep = []; z = s.size
+        for i, U in zip(s.blocks, s.Us):
+            l = s.lam[i]; B = dsyrk(z, U * np.sqrt(l)[:, None], trans=1, lower=1); B[np.diag_indices(len(B))] += 1; L, _ = dpotrf(B, lower=1, clean=1, overwrite_a=1); Li, _ = dtrtri(L, lower=1)
+            a = Li @ (U.T @ l); y = Li @ (U.T @ s.b[i]); num += s.b[i].sum() - z * a @ y; den += l.sum() - z * a @ a; ld += 2 * np.log(np.diag(L)).sum(); tr += (Li * Li).sum(); M += len(L); keep.append((i, Li, U, a, y))
+        d = num / den if shift else 0.0; s.w = []
+        for i, Li, U, a, y in keep:
+            w = z * (Li.T @ (y - d * a)); s.w.append((w, Li)); s.m[i] = U @ w; quad += w @ w / z; A = U @ Li.T; s.S[i] = z * (A * A).sum(1) + z * np.maximum(1 - (U * U).sum(1), 0)
+        s.b = s.b - d * s.lam; s.df = M - tr; s.quad = float(quad); s.kl = 0.5 * (ld - s.df + s.quad)
         return d
-    def predict(s, Rx):     # Rx: list of correlation matrices (new cells x cells of the block)
-        out = []; g = s.b - s.lam * s.m
-        for (i, L, V, u1, uy), R in zip(s.keep, Rx):
-            k = s.size * R; A = solve_triangular(L, (np.sqrt(s.lam[i])[None] * k).T, lower=True, check_finite=False); out.append((k @ g[i], np.maximum(s.size - (A * A).sum(0), 1e-12)))
-        return out
+    def predict(s, Ux): return [(U @ w, s.size * np.maximum(1 - (U * U).sum(1), 0) + s.size * ((U @ Li.T)**2).sum(1)) for (w, Li), U in zip(s.w, Ux)]
 
 def moments(n, N):
     r = n.sum() / N.sum(); v = max(((n - N * r)**2 - n).sum() / max(((N * r)**2).sum(), 1e-12), 0.02); v = min(math.log1p(v), 3.0); return math.log(max(r, 1e-9)) - v / 2, math.log(v)
 
 def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2=None, om2=None, fixed=False, hold_om2=False):
-    """Rs / Rh: lists of correlation matrices per block (None = field absent). fixed=True keeps mu, lv, tau2, om2 at their initial values."""
+    """Rs / Rh: spatial patterns per block, from basis() (None = field absent). fixed=True keeps mu, lv, tau2, om2 at their initial values."""
     n = n.astype(float); lN = np.log(N); lg = np.array([math.lgamma(a + 1) for a in n]); C = len(n); z = np.zeros(C)
     mu, lv = moments(n, N) if init is None else (init["mu"], init["lv"])
     fs = fh = None
     if Rs is not None:
         fs = Field(blocks, Rs, tau2 or (init or {}).get("tau2") or 0.3 * math.exp(lv), C)
-        if init is not None and init.get("fs") is not None: o = init["fs"]; fs.m, fs.S, fs.lam, fs.b = o.m.copy(), o.S.copy(), o.lam.copy(), o.b.copy()
+        if init is not None and init.get("fs") is not None: fs.copy_state(init["fs"])
         elif init is None: lv += math.log(0.7)
     if Rh is not None:
         fh = Field(blocks, Rh, om2 or (init or {}).get("om2") or 0.2, C)
-        if init is not None and init.get("fh") is not None: o = init["fh"]; fh.m, fh.S, fh.lam, fh.b = o.m.copy(), o.S.copy(), o.lam.copy(), o.b.copy()
+        if init is not None and init.get("fh") is not None: fh.copy_state(init["fh"])
     last, trace, conv = -np.inf, [], False
     for it in range(iters):
         T = expected_terms(n, lN, lg, mu, fs.m if fs else z, fs.S if fs else z, lv, fh.m if fh else z, fh.S if fh else z, fh is not None, _t, _lw, ZQ, WQ)

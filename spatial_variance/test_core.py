@@ -39,10 +39,10 @@ if sys.argv[1] == "sanity":
     vs = V[j]*np.exp(np.linspace(-.3, .3, 5)); L = np.array([laplace(n, v)[0] for v in vs]); k = int(np.clip(L.argmax(), 1, 3)); c = np.polyfit(np.log(vs[k-1:k+2]), L[k-1:k+2], 2); vl = math.exp(-c[1]/2/c[0])
     print(f"{g:9s} same v as Sanity: LTQ correlation {np.corrcoef(xs, X)[0,1]:.7f}, largest gap {np.abs(xs-X).max():.4f} | v: Sanity {V[j]:.3f}, my copy of its approximation {vl:.3f}, exact integral {math.exp(r['lv']):.3f} (conv {r['conv']}, {r['it']} it, {dt:.1f}s)")
 if sys.argv[1] == "mcmc":     # exact sampling (elliptical slice sampling) with the same fixed hyperparameters
-    seed = int(sys.argv[2]); rng = np.random.default_rng(seed); C = 120; P = rng.uniform(0, 600, (C, 2)); Dm = cdist(P, P); N = rng.lognormal(math.log(300), .4, C); mu = math.log([.004, .02, .05][seed % 3]); lv, tau2, om2 = math.log(.5), .4, .8
-    Rs, Rh = corr(Dm, 150.), corr(Dm, 300.); Ls = np.linalg.cholesky(tau2*Rs+1e-9*np.eye(C)); Lh = np.linalg.cholesky(om2*Rh+1e-9*np.eye(C)); s = Ls @ rng.normal(size=C); h = Lh @ rng.normal(size=C)
+    seed = int(sys.argv[2]); TOL = .02; rng = np.random.default_rng(seed); C = 120; P = rng.uniform(0, 600, (C, 2)); Dm = cdist(P, P); N = rng.lognormal(math.log(300), .4, C); mu = math.log([.004, .02, .05][seed % 3]); lv, tau2, om2 = math.log(.5), .4, .8
+    Rs, Rh = corr(Dm, 150., "m32"), corr(Dm, 300., "m32"); Ls = np.linalg.cholesky(tau2*Rs+1e-9*np.eye(C)); Lh = np.linalg.cholesky(om2*Rh+1e-9*np.eye(C)); s = Ls @ rng.normal(size=C); h = Lh @ rng.normal(size=C)
     n = rng.poisson(N*np.exp(mu+s+rng.normal(size=C)*np.exp((lv+h)/2))).astype(float); lg = np.array([math.lgamma(a+1) for a in n])
-    r = fit(n, N, [np.arange(C)], [Rs], [Rh], init=dict(mu=mu, lv=lv, tau2=tau2, om2=om2), fixed=True, iters=200, tol=1e-6)
+    r = fit(n, N, [np.arange(C)], [core.basis(Rs, TOL)[0]], [core.basis(Rh, TOL)[0]], init=dict(mu=mu, lv=lv, tau2=tau2, om2=om2), fixed=True, iters=200, tol=1e-6)
     from numba import njit
     @njit
     def ll(n, lam, v, lg, t, lw):

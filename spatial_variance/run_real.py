@@ -3,7 +3,7 @@
 import argparse, os, time, math, numpy as np, pandas as pd
 from multiprocessing import Pool
 from ladder import *
-p = argparse.ArgumentParser(); p.add_argument("src"); p.add_argument("out"); p.add_argument("task"); p.add_argument("--types", default=""); p.add_argument("--genes", default=""); p.add_argument("--slices", type=int, default=0); p.add_argument("--kinds", default="exp,m32"); p.add_argument("--part", default="0/1"); p.add_argument("--models", default="M1,M2,M3"); a = p.parse_args()
+p = argparse.ArgumentParser(); p.add_argument("src"); p.add_argument("out"); p.add_argument("task"); p.add_argument("--types", default=""); p.add_argument("--genes", default=""); p.add_argument("--slices", type=int, default=0); p.add_argument("--kinds", default="m32,m32"); p.add_argument("--part", default="0/1"); p.add_argument("--models", default="M1,M2,M3"); a = p.parse_args()
 os.makedirs(a.out, exist_ok=True); CPU = int(os.environ.get("SLURM_CPUS_PER_TASK", 4))
 genes = open(f"{a.src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{a.src}/input/meta.parquet"); Cn = np.load(f"{a.src}/input/counts.npy"); A = np.load(f"{a.src}/input/half.npy") if a.task == "half" else None
 types = a.types.split(",") if a.types else meta.cell_class.value_counts().index.tolist(); G = genes if not a.genes else ([genes[i] for i in np.linspace(0, len(genes) - 1, int(a.genes)).astype(int)] if a.genes.isdigit() else a.genes.split(",")); gi = [genes.index(g) for g in G]
