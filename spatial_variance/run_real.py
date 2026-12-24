@@ -3,7 +3,7 @@
 import argparse, os, time, math, numpy as np, pandas as pd
 from multiprocessing import Pool
 from ladder import *
-p = argparse.ArgumentParser(); p.add_argument("src"); p.add_argument("out"); p.add_argument("task"); p.add_argument("--types", default=""); p.add_argument("--genes", default=""); p.add_argument("--slices", type=int, default=0); p.add_argument("--kinds", default="m32,m32"); p.add_argument("--part", default="0/1"); p.add_argument("--models", default="M1,M2,M3"); a = p.parse_args()
+p = argparse.ArgumentParser(); p.add_argument("src"); p.add_argument("out"); p.add_argument("task"); p.add_argument("--types", default=""); p.add_argument("--genes", default=""); p.add_argument("--slices", type=int, default=0); p.add_argument("--kinds", default="m32,m32"); p.add_argument("--part", default="0/1"); p.add_argument("--shuffle", action="store_true", help="control: positions shuffled among the cells of one type and slice"); p.add_argument("--models", default="M1,M2,M3"); a = p.parse_args()
 os.makedirs(a.out, exist_ok=True); CPU = int(os.environ.get("SLURM_CPUS_PER_TASK", 4))
 genes = open(f"{a.src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{a.src}/input/meta.parquet"); Cn = np.load(f"{a.src}/input/counts.npy"); A = np.load(f"{a.src}/input/half.npy") if a.task == "half" else None
 types = a.types.split(",") if a.types else meta.cell_class.value_counts().index.tolist(); G = genes if not a.genes else ([genes[i] for i in np.linspace(0, len(genes) - 1, int(a.genes)).astype(int)] if a.genes.isdigit() else a.genes.split(",")); gi = [genes.index(g) for g in G]
@@ -13,6 +13,9 @@ if A is not None: keep = keep & (A.sum(1) > 0) & (Cn.sum(1) - A.sum(1) > 0)
 rng = np.random.default_rng(11); hidden = rng.random(len(meta)) < .1; T = {}
 for t in types:
     i = np.where(keep & (meta.cell_class == t).to_numpy())[0]; P = meta[["coord_X", "coord_Y"]].to_numpy()[i]; b = pd.factorize(meta.cell_section, sort=True)[0][i]
+    if a.shuffle:
+        rs = np.random.default_rng(3)
+        for u in np.unique(b): q = np.where(b == u)[0]; P[q] = P[rs.permutation(q)]
     if a.task == "cells": h = hidden[i]; T[t] = dict(i=i[~h], j=i[h], geo=Geometry(P[~h], b[~h], P[h], b[h], *a.kinds.split(",")), bj=b[h])
     else: T[t] = dict(i=i, geo=Geometry(P, b, None, None, *a.kinds.split(",")), bj=b)
     T[t]["geo"].warm()
