@@ -59,6 +59,18 @@ def expected_terms(n, lN, lg, mu, ms, Ss, lv, mh, Sh, field_h, t, lw, zq, wq):
     return out
 
 @njit(cache=True)
+def variance_terms(n, lN, lg, mu, mc, Sc, lv, mh, Sh, t, lw, zq, wq):
+    """What each cell says about the log-variance h, judging the cell against the prediction of its NEIGHBOURS only: smooth mean mc +- sqrt(Sc) without the cell itself.
+    s and e are both Gaussian, so given h the count is Poisson-log-normal with variance V = v_c + Sc. Average over q(h) of the log-likelihood, and derivatives in h."""
+    C = len(n); out = np.zeros((C, 3))
+    for c in range(C):
+        lam = math.exp(lN[c] + mu + mc[c])
+        for j in range(len(zq)):
+            v = math.exp(min(max(lv + mh[c] + math.sqrt(Sh[c]) * zq[j], -9.0), 5.0)); V = v + Sc[c]; f = v / V; r = _cell(n[c], lam, V, lg[c], t, lw)
+            out[c, 0] += wq[j] * r[0]; out[c, 1] += wq[j] * r[3] * f; out[c, 2] += wq[j] * (r[4] * f * f + r[3] * f * (1 - f))
+    return out
+
+@njit(cache=True)
 def log_predictive(n, lN, lg, eta, Se, lv, Sh, t, lw, zq, wq):
     """log p(n) for a cell with log mean eta +- sqrt(Se) and log variance lv +- sqrt(Sh), everything integrated."""
     C = len(n); out = np.empty(C); a = np.empty(len(zq)**2)
@@ -87,8 +99,8 @@ class Field:
     """Gaussian field f = U w over independent blocks, w ~ Normal(0, size). Sites: each cell brings a precision lam and a linear term b (its Gaussian summary).
     Posterior of w: covariance size * B^-1 with B = I + size U' diag(lam) U. The variance left out by the basis is added back to the uncertainty."""
     def __init__(s, blocks, Us, size, n):
-        s.blocks, s.Us, s.size = blocks, Us, size; s.m = np.zeros(n); s.S = np.full(n, size); s.lam = np.full(n, 1e-8); s.b = np.zeros(n); s.kl = s.df = s.quad = 0.0; s.keep = None
-    def copy_state(s, o): s.m, s.S, s.lam, s.b = o.m.copy(), o.S.copy(), o.lam.copy(), o.b.copy()
+        s.blocks, s.Us, s.size = blocks, Us, size; s.m = np.zeros(n); s.S = np.full(n, size); s.lam = np.full(n, 1e-8); s.b = np.zeros(n); s.kl = s.df = s.quad = 0.0; s.Sb = np.full(n, 0.0); s.res = np.full(n, size)
+    def copy_state(s, o): s.m, s.S, s.lam, s.b, s.Sb, s.res = o.m.copy(), o.S.copy(), o.lam.copy(), o.b.copy(), o.Sb.copy(), o.res.copy()
     def sites(s, g, neg_h, rho=1.0):
         ln = np.maximum(neg_h, 1e-8); s.b = (1 - rho) * s.b + rho * (ln * s.m + g); s.lam = (1 - rho) * s.lam + rho * ln
     def solve(s, shift=True):
@@ -99,15 +111,18 @@ class Field:
             a = Li @ (U.T @ l); y = Li @ (U.T @ s.b[i]); num += s.b[i].sum() - z * a @ y; den += l.sum() - z * a @ a; ld += 2 * np.log(np.diag(L)).sum(); tr += (Li * Li).sum(); M += len(L); keep.append((i, Li, U, a, y))
         d = num / den if shift else 0.0; s.w = []
         for i, Li, U, a, y in keep:
-            w = z * (Li.T @ (y - d * a)); s.w.append((w, Li)); s.m[i] = U @ w; quad += w @ w / z; A = U @ Li.T; s.S[i] = z * (A * A).sum(1) + z * np.maximum(1 - (U * U).sum(1), 0)
+            w = z * (Li.T @ (y - d * a)); s.w.append((w, Li)); s.m[i] = U @ w; quad += w @ w / z; A = U @ Li.T; s.Sb[i] = z * (A * A).sum(1); s.res[i] = z * np.maximum(1 - (U * U).sum(1), 0); s.S[i] = s.Sb[i] + s.res[i]
         s.b = s.b - d * s.lam; s.df = M - tr; s.quad = float(quad); s.kl = 0.5 * (ld - s.df + s.quad)
         return d
+    def without_self(s):
+        """Mean and variance of the field at each cell when the cell's own count is taken out."""
+        q = np.maximum(1 - s.lam * s.Sb, 1e-3); return (s.m - s.Sb * s.b) / q, s.Sb / q + s.res
     def predict(s, Ux): return [(U @ w, s.size * np.maximum(1 - (U * U).sum(1), 0) + s.size * ((U @ Li.T)**2).sum(1)) for (w, Li), U in zip(s.w, Ux)]
 
 def moments(n, N):
     r = n.sum() / N.sum(); v = max(((n - N * r)**2 - n).sum() / max(((N * r)**2).sum(), 1e-12), 0.02); v = min(math.log1p(v), 3.0); return math.log(max(r, 1e-9)) - v / 2, math.log(v)
 
-def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2=None, om2=None, fixed=False, hold_om2=False):
+def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2=None, om2=None, fixed=False, hold_om2=False, cavity=True):
     """Rs / Rh: spatial patterns per block, from basis() (None = field absent). fixed=True keeps mu, lv, tau2, om2 at their initial values."""
     n = n.astype(float); lN = np.log(N); lg = np.array([math.lgamma(a + 1) for a in n]); C = len(n); z = np.zeros(C)
     mu, lv = moments(n, N) if init is None else (init["mu"], init["lv"])
@@ -122,7 +137,10 @@ def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2
     last, trace, conv = -np.inf, [], False
     for it in range(iters):
         T = expected_terms(n, lN, lg, mu, fs.m if fs else z, fs.S if fs else z, lv, fh.m if fh else z, fh.S if fh else z, fh is not None, _t, _lw, ZQ, WQ)
-        elbo = T[:, 0].sum() - (fs.kl if fs else 0) - (fh.kl if fh else 0) if it else -np.inf; trace.append(elbo)
+        if fh and cavity:
+            H3 = variance_terms(n, lN, lg, mu, *(fs.without_self() if fs else (z, z)), lv, fh.m, fh.S, _t, _lw, ZQ, WQ); gh, hh = H3[:, 1], H3[:, 2]; elbo = H3[:, 0].sum() - fh.kl if it else -np.inf      # predictive evidence
+        else: gh, hh = T[:, 3], T[:, 4]; elbo = T[:, 0].sum() - (fs.kl if fs else 0) - (fh.kl if fh else 0) if it else -np.inf
+        trace.append(elbo)
         if it > 3 and abs(elbo - last) < tol and abs(elbo - trace[-3]) < 2 * tol: conv = True; break
         last = elbo; rho = 1.0 if it < 15 else 0.6
         if fs is None and not fixed:
@@ -131,7 +149,7 @@ def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2
             fs.sites(T[:, 1], -T[:, 2], rho); mu += np.clip(fs.solve(not fixed), -2, 2)
             if not fixed and it > 1: fs.size = float(np.clip(fs.size * np.clip((fs.quad + 1e-9) / max(fs.df, 1e-9), .2, 5), 1e-6, 20))
         if fh:
-            fh.sites(T[:, 3], -T[:, 4], min(rho, .7)); lv += np.clip(fh.solve(not fixed), -1, 1)
+            fh.sites(gh, -hh, min(rho, .7)); lv += np.clip(fh.solve(not fixed), -1, 1)
             if not fixed and not hold_om2 and it > 1: fh.size = float(np.clip(fh.size * np.clip((fh.quad + 1e-9) / max(fh.df, 1e-9), .2, 5), 1e-6, 20))
         elif not fixed:
             H = -T[:, 4].sum(); G = T[:, 3].sum(); lv = float(np.clip(lv + np.clip(G / H if H > 1e-6 else np.sign(G) * .5, -1, 1), -9, 4))

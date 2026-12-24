@@ -1,0 +1,16 @@
+# Journal of decisions
+| When | Decision or finding | Reason |
+|---|---|---|
+| 24 Dec | Own deviation integrated numerically (20-node adaptive Gauss-Hermite) | error < 2e-4 on log-probability against brute force |
+| 24 Dec | Fields fitted by variational inference instead of Laplace (plan said Laplace) | uncertainty on the mean enters the variance; checked against MCMC: correlation > 0.998, sd 2-9% too small |
+| 24 Dec | M0 = Sanity checked on 6 genes: same LTQs (4 decimals) at the same v | Sanity's own v is 2-22% lower for variable genes: its Gaussian shortcut for the integral. Reproduced with the same shortcut |
+| 24 Dec | No 3D on LUNA | slices are not aligned (arbitrary rotation and offset per slice); 3D is tested on the atlas, registered to a common brain |
+| 24 Dec | First version (exact GP per slice) stopped | cubic cost, 1.9 s per iteration for L2/3 IT |
+| 24 Dec | Matern 3/2 kernel for both fields | total hidden-cell gain within 1-2% of exponential and RBF on 88 gene-type pairs; allows a compact basis (2% of variance left out, returned to the uncertainty) |
+| 24 Dec | Neighbours < 20 um are NOT excluded (plan said they would be) | not possible inside a smooth field; ranges start at 100 um so a 20 um effect cannot be followed; leakage tested by simulation S6a |
+| 25 Dec | Variance field averaged over size and range, as Sanity averages over v | choosing one value gave overconfident intervals |
+| 25 Dec | Test and map separated: map computed given that v may vary | coverage 0.89-0.90 when the variation exists |
+| 25 Dec | NoVaTeST re-implemented from the equations | public code does not run as is; our version finds 483 genes on their melanoma data (paper: 473) |
+| 25 Dec | NoVaTeST's test is unstable | 20 sets of random splits on their data: 0 genes in 4 cases, 485-725 in 16. The smallest p-value of 10 pairs is 0.002, so ~511 of 13,079 genes must reach it together |
+| 25 Dec | Variance step judges each cell against the prediction of its neighbours only (cell taken out), instead of the smooth curve that has seen it | v was over-estimated and over-confident when the mean varies at short range. Hard MCMC cases: bias of log v +0.35 -> +0.09, sd ratio 0.75 -> 0.95; simulated coverage S1 was 0.67 |
+| 25 Dec | Development simulations: seeds 1, 2, 3. Final simulations will use seed 100 | the change above was made after seeing seeds 1 and 2 |

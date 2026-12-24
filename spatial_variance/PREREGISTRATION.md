@@ -1,5 +1,5 @@
 # Fixed before opening mouse 2, the final simulations and the atlas (2026-12-25)
-Development used: mouse 1 (all), simulations with seeds 1 and 2. Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.
+Development used: mouse 1 (all), simulations with seeds 1, 2 and 3 (final simulations: seed 100). Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.
 
 ## Main scores (agreed with the user)
 1. Hidden cells: sum over 10% hidden cells of log p(count), per gene x type. Hidden molecules: log p(hidden half | visible half).

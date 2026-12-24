@@ -40,9 +40,10 @@ if sys.argv[1] == "sanity":
     print(f"{g:9s} same v as Sanity: LTQ correlation {np.corrcoef(xs, X)[0,1]:.7f}, largest gap {np.abs(xs-X).max():.4f} | v: Sanity {V[j]:.3f}, my copy of its approximation {vl:.3f}, exact integral {math.exp(r['lv']):.3f} (conv {r['conv']}, {r['it']} it, {dt:.1f}s)")
 if sys.argv[1] == "mcmc":     # exact sampling (elliptical slice sampling) with the same fixed hyperparameters
     seed = int(sys.argv[2]); TOL = .02; rng = np.random.default_rng(seed); C = 120; P = rng.uniform(0, 600, (C, 2)); Dm = cdist(P, P); N = rng.lognormal(math.log(300), .4, C); mu = math.log([.004, .02, .05][seed % 3]); lv, tau2, om2 = math.log(.5), .4, .8
-    Rs, Rh = corr(Dm, 150., "m32"), corr(Dm, 300., "m32"); Ls = np.linalg.cholesky(tau2*Rs+1e-9*np.eye(C)); Lh = np.linalg.cholesky(om2*Rh+1e-9*np.eye(C)); s = Ls @ rng.normal(size=C); h = Lh @ rng.normal(size=C)
+    HARD = len(sys.argv) > 3 and 'hard' in sys.argv[3]; RS = 60. if HARD else 150.; tau2 = 1.2 if HARD else tau2; lv = math.log(.25) if HARD else lv; om2 = 1.5 if HARD else om2; CAV = 'old' not in sys.argv[-1]
+    Rs, Rh = corr(Dm, RS, "m32"), corr(Dm, 300., "m32"); Ls = np.linalg.cholesky(tau2*Rs+1e-9*np.eye(C)); Lh = np.linalg.cholesky(om2*Rh+1e-9*np.eye(C)); s = Ls @ rng.normal(size=C); h = Lh @ rng.normal(size=C)
     n = rng.poisson(N*np.exp(mu+s+rng.normal(size=C)*np.exp((lv+h)/2))).astype(float); lg = np.array([math.lgamma(a+1) for a in n])
-    r = fit(n, N, [np.arange(C)], [core.basis(Rs, TOL)[0]], [core.basis(Rh, TOL)[0]], init=dict(mu=mu, lv=lv, tau2=tau2, om2=om2), fixed=True, iters=200, tol=1e-6)
+    r = fit(n, N, [np.arange(C)], [core.basis(Rs, TOL)[0]], [core.basis(Rh, TOL)[0]], init=dict(mu=mu, lv=lv, tau2=tau2, om2=om2), fixed=True, iters=300, tol=1e-6, cavity=CAV)
     from numba import njit
     @njit
     def ll(n, lam, v, lg, t, lw):
@@ -64,4 +65,4 @@ if sys.argv[1] == "mcmc":     # exact sampling (elliptical slice sampling) with 
             else: b = xn
         if k > 3000 and k % 5 == 0: A.append((a, b))
     A = np.array(A); ms, mh = A[:, 0].mean(0), A[:, 1].mean(0); ss, sh = A[:, 0].std(0), A[:, 1].std(0)
-    print(f"seed {seed} mean count {n.mean():.2f} | s: corr {np.corrcoef(ms, r['fs'].m)[0,1]:.4f} mean gap/sd {np.abs(ms-r['fs'].m).mean()/ss.mean():.3f} sd ratio {np.median(np.sqrt(r['fs'].S)/ss):.3f} | h: corr {np.corrcoef(mh, r['fh'].m)[0,1]:.4f} bias {(r['fh'].m-mh).mean():+.3f} mean gap/sd {np.abs(mh-r['fh'].m).mean()/sh.mean():.3f} sd ratio {np.median(np.sqrt(r['fh'].S)/sh):.3f} | conv {r['conv']} {r['it']}")
+    print(f"{sys.argv[-1]:9s} seed {seed} mean count {n.mean():.2f} | s: corr {np.corrcoef(ms, r['fs'].m)[0,1]:.4f} mean gap/sd {np.abs(ms-r['fs'].m).mean()/ss.mean():.3f} sd ratio {np.median(np.sqrt(r['fs'].S)/ss):.3f} | h: corr {np.corrcoef(mh, r['fh'].m)[0,1]:.4f} bias {(r['fh'].m-mh).mean():+.3f} spread of map ours {r['fh'].m.std():.2f} exact {mh.std():.2f} mean gap/sd {np.abs(mh-r['fh'].m).mean()/sh.mean():.3f} sd ratio {np.median(np.sqrt(r['fh'].S)/sh):.3f} | conv {r['conv']} {r['it']}")
