@@ -7,9 +7,9 @@ p = argparse.ArgumentParser(); p.add_argument("src"); p.add_argument("out"); p.a
 os.makedirs(a.out, exist_ok=True); CPU = int(os.environ.get("SLURM_CPUS_PER_TASK", 4))
 genes = open(f"{a.src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{a.src}/input/meta.parquet"); Cn = np.load(f"{a.src}/input/counts.npy"); A = np.load(f"{a.src}/input/half.npy") if a.task == "half" else None
 types = a.types.split(",") if a.types else meta.cell_class.value_counts().index.tolist(); G = genes if not a.genes else ([genes[i] for i in np.linspace(0, len(genes) - 1, int(a.genes)).astype(int)] if a.genes.isdigit() else a.genes.split(",")); gi = [genes.index(g) for g in G]
-if a.slices: keep = meta.cell_section.isin(sorted(meta.cell_section.unique())[::max(1, meta.cell_section.nunique() // a.slices)][:a.slices]).to_numpy()
+if a.slices: keep = meta.cell_section.isin(sorted(meta.cell_section.unique())[::max(1, meta.cell_section.nunique() // a.slices)][:a.slices]).to_numpy().copy()
 else: keep = np.ones(len(meta), bool)
-if A is not None: keep &= (A.sum(1) > 0) & (Cn.sum(1) - A.sum(1) > 0)
+if A is not None: keep = keep & (A.sum(1) > 0) & (Cn.sum(1) - A.sum(1) > 0)
 rng = np.random.default_rng(11); hidden = rng.random(len(meta)) < .1; T = {}
 for t in types:
     i = np.where(keep & (meta.cell_class == t).to_numpy())[0]; P = meta[["coord_X", "coord_Y"]].to_numpy()[i]; b = pd.factorize(meta.cell_section, sort=True)[0][i]

@@ -3,7 +3,7 @@ import math, numpy as np
 from numba import njit
 from scipy.spatial.distance import cdist
 from core import _cell, _t, _lw, ZQ, WQ, corr, fit, log_predictive
-LS, LH = [30., 60., 120., 240., 480., 960.], [100., 200., 400., 800., 1600.]
+LS, LH = [30., 60., 120., 240., 480., 960., 1920.], [100., 200., 400., 800., 1600., 3200.]
 
 class Geometry:
     """Positions of the cells of one type; correlation matrices per block are computed once per range and shared by all genes."""
