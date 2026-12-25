@@ -1,0 +1,154 @@
+"""One model, one posterior. ONE gene in ONE cell type. Every unknown has a prior; the answer is a set of draws from the posterior (no grid, no chosen number of Gaussians, no mix of separate fits).
+
+    n_c ~ Poisson(N_c exp(s(r_c) + e_c))
+    s   ~ GP(0, tau^2 R)       R_ij = Gibbs-Matern 3/2 with local range L(r);     log L(r) = l0 + om * g(r),  g ~ GP(0, 1, Matern 3/2 of range Ru)
+    e_c ~ sum_k w_k Normal(a_k, sd_k^2)
+Priors
+    tau, om, sd_k ~ Exponential(mean 1)      natural-log units; 0 is always allowed: no map / same range everywhere / no difference between cells (penalised-complexity priors, Simpson et al. 2017)
+    l0  ~ Normal(half-way between log(cell spacing) and log(tissue size), sd = a quarter of that gap)   95% between the two: no value in um is fixed by hand
+    Ru  ~ 1/8, 1/4 or 1/2 of the tissue size, equally likely
+    w   ~ Dirichlet(1/KT, ..., 1/KT)          approximates a Dirichlet process of concentration 1: useless Gaussians get a weight near 0;   KT = 4 is a limit for the computer
+    a_k ~ Normal(log mean rate, 3^2)
+Computation. s and e are integrated out (expectation propagation, EP): this gives log p(counts | theta). theta = (tau, l0, om, g, Ru, w, a, sd) is sampled by Markov chain Monte Carlo:
+    law         Hamiltonian steps on a cheap version of the target (neighbour predictions computed once with a reference law), then accepted or refused with the EP value ('surrogate transition', Liu 2001)
+    tau,l0,om,common level   random-walk Metropolis on the EP value        g   elliptical slice sampling, slice by slice (Murray 2010)        Ru   Metropolis"""
+import math, numpy as np
+from scipy.linalg.lapack import dpotrf, dtrtri, dpstrf
+from scipy.linalg.blas import dsyrk
+from scipy.spatial.distance import cdist
+from scipy.spatial import cKDTree
+from scipy.special import logsumexp, ndtr
+from core import _t, _lw, corr, moments
+from mixlaw import terms, posterior, LG
+from scale import gibbs
+KT = 4; TOL = .01; LLO, LHI = math.log(10.), math.log(20000.)
+
+class Tissue:
+    """Positions of the cells of one type, per slice, and what depends only on them."""
+    def __init__(g, P, sec, Pn=None, sn=None):
+        u = np.unique(sec); g.idx = [np.where(sec == b)[0] for b in u]; g.P = [P[i] for i in g.idx]; g.D2 = [cdist(p, p, "sqeuclidean") for p in g.P]; g.n = len(P)
+        d = np.concatenate([cKDTree(p).query(p, k=2)[0][:, 1] for p in g.P if len(p) > 1]); g.space = float(np.median(d)); g.size = float(np.median([np.linalg.norm(np.ptp(p, 0)) for p in g.P if len(p) > 1])); a, b = math.log(g.space), math.log(g.size); g.l_mean, g.l_sd = (a + b) / 2, (b - a) / 4; g.Rus = [g.size / 8, g.size / 4, g.size / 2]
+        g.C = [[np.linalg.cholesky(corr(np.sqrt(D), r, "m32") + 1e-6 * np.eye(len(D))) for D in g.D2] for r in g.Rus]
+        if Pn is not None:
+            g.new = [np.where(sn == b)[0] for b in u]; g.nnew = len(Pn); g.Pn = [Pn[j] for j in g.new]; g.D2n = [cdist(a, b, "sqeuclidean") for a, b in zip(g.Pn, g.P)]
+            g.W = [[np.linalg.solve(C, corr(np.sqrt(D), r, "m32").T).T for C, D in zip(CC, g.D2n)] for r, CC in zip(g.Rus, g.C)]      # g at a new cell = W @ xi + noise of variance 1 - sum W^2
+
+def lowrank(D2, l):
+    """R ~ U U' (pivoted Cholesky, at most TOL of the variance of any cell left out; it is given back as `res`)."""
+    c, p, k, _ = dpstrf(gibbs(D2, l, l), lower=1, tol=TOL); U = np.empty((len(l), k), order="F"); U[p - 1] = np.tril(c)[:, :k]; return U, np.maximum(1 - (U * U).sum(1), 0)
+def solve(U, res, z, lam, b):
+    """Map of one slice given what each cell says (precision lam, linear term b): mean, variance, variance without res, log determinant."""
+    q = lam > 0
+    while True:
+        B = dsyrk(z, U * np.sqrt(np.maximum(lam, 0))[:, None], trans=1, lower=1)
+        if not q.all(): V = U[~q] * np.sqrt(-lam[~q])[:, None]; B = B - dsyrk(z, V, trans=1, lower=1)
+        B[np.diag_indices(len(B))] += 1; L, bad = dpotrf(B, lower=1, clean=1)
+        if not bad: break
+        lam = np.where(q, lam, np.where(lam < -1e-9, lam / 2, 1e-8)); q = lam > 0
+    Li, _ = dtrtri(L, lower=1); A = U @ Li.T; m = z * (A @ (A.T @ b)); Sb = z * (A * A).sum(1); return m, Sb, 2 * np.log(np.diag(L)).sum(), lam, A
+def ep(d, U, res, z, law, lam, b, iters=25, tol=.02):
+    """One slice: log p(its counts | theta) with s and e integrated out. (lam, b) = starting summaries. Returns them updated, with the map and the neighbours' prediction of each cell."""
+    last = -np.inf; neg = .8; r = z * res; n = len(lam)
+    for it in range(iters):
+        m, Sb, ld, lam, A = solve(U, res, z, lam, b); q = np.maximum(1 - lam * Sb, 1e-3); mc = (m - Sb * b) / q; Sc = np.maximum(Sb / q, 1e-12)
+        if neg and Sc.max() > 1.5 * z + 1e-9: neg = 0.; l = np.maximum(lam, 1e-8); b = b + (l - lam) * m; lam = l; continue
+        o, _ = terms(*d, mc, Sc + r, *law, _t, _lw); g = -.5 * np.log(np.maximum(1 + lam * Sc, 1e-12)) + .5 * (b + mc / Sc)**2 / (lam + 1 / Sc) - .5 * mc * mc / Sc; ev = o[:, 0].sum() + .5 * float(b @ m) - .5 * ld - g.sum()
+        if abs(ev - last) < tol: break
+        last = ev; k = np.maximum(1 + Sc * o[:, 2], .05); l = np.maximum(-o[:, 2] / k, -neg / np.maximum(Sc, 1e-6) if neg else 1e-8); bb = o[:, 1] + l * (mc + Sc * o[:, 1]); rho = 1. if it < 2 else .7; lam = (1 - rho) * lam + rho * l; b = (1 - rho) * b + rho * bb
+    return dict(ev=float(ev), lam=lam, b=b, m=m, S=Sb + r, mc=mc, Sc=Sc + r, A=A, it=it)
+
+class Chain:
+    def __init__(s, n, N, tis, seed=0, start=None):
+        s.g, s.rng = tis, np.random.default_rng(seed); s.d = (n.astype(float), np.log(N), LG[n.astype(int)]); s.ds = [tuple(x[i] for x in s.d) for i in tis.idx]; s.c0 = math.log(max(n.sum(), .5) / N.sum()); mu, lv = moments(n, N); C = len(n)
+        s.phi = np.array([math.log(.5), tis.l_mean, math.log(.3), 0.]); s.ru = 1; s.xi = [np.zeros(len(i)) for i in tis.idx]      # phi = log tau, l0, log om, (common shift)
+        v = math.exp(lv) * .7; s.q = np.r_[np.log([.55, .25, .15, .05][:KT]) , mu + math.sqrt(v) * np.array([.2, -.8, -2., 1.2][:KT]), .5 * np.log(v * np.array([.6, .6, 1., .5][:KT]))]      # law: log gamma weights, centres, log sd
+        s.E = [dict(lam=np.full(len(i), 1e-8), b=np.zeros(len(i))) for i in tis.idx]; s.U = [lowrank(D, l) for D, l in zip(tis.D2, s.ranges())]; s.E = s.run(); s.lp = s.total(s.E); s.cov = np.diag([.15, .1, .3, .003]); s.hist = []; s.acc = dict(law=[], phi=[], ru=[], ess=[]); s.eps = .35; s.sc = 1.; s.mass = None
+    def law(s, q=None): q = s.q if q is None else q; w = np.exp(q[:KT] - q[:KT].max()); w = np.maximum(w / w.sum(), 1e-9); return w / w.sum(), q[KT:2 * KT].copy(), np.exp(2 * np.clip(q[2 * KT:], -6, 2))
+    def ranges(s, phi=None, ru=None, xi=None, only=None): phi = s.phi if phi is None else phi; ru = s.ru if ru is None else ru; xi = s.xi if xi is None else xi; I = range(len(s.g.idx)) if only is None else only; return [np.clip(phi[1] + math.exp(phi[2]) * (s.g.C[ru][i] @ xi[i]), LLO, LHI) for i in I]
+    def run(s, U=None, phi=None, law=None, E=None, **k): U = s.U if U is None else U; z = math.exp(2 * (s.phi if phi is None else phi)[0]); law = s.law() if law is None else law; E = s.E if E is None else E; return [ep(d, u, r, z, law, e["lam"], e["b"], **k) for d, (u, r), e in zip(s.ds, U, E)]
+    def total(s, E): return sum(e["ev"] for e in E)
+    def prior_phi(s, p): return p[0] - math.exp(p[0]) + p[2] - math.exp(p[2]) - .5 * ((p[1] - s.g.l_mean) / s.g.l_sd)**2
+    def prior_law(s, q, grad=False):
+        g, a, l = q[:KT], q[KT:2 * KT], q[2 * KT:]; e, v = np.exp(np.minimum(g, 50)), np.exp(l); p = (g / KT - e).sum() - .5 * ((a - s.c0)**2).sum() / 9 + (l - v).sum()
+        return (p, np.r_[1 / KT - e, -(a - s.c0) / 9, 1 - v]) if grad else p
+    def cheap(s, q):
+        """Surrogate log target of the law and its slope: neighbours' predictions held fixed."""
+        o, G = terms(*s.d, s.rm, s.rS, *s.law(q), _t, _lw); G = G.copy(); G[2 * KT:] *= 2; p, g = s.prior_law(q, True); return o[:, 0].sum() + p, G + g
+    def field(s, k, E=None): o = np.empty(s.g.n); [o.__setitem__(i, e[k]) for i, e in zip(s.g.idx, E or s.E)]; return o
+    def step_law(s, leap=5):
+        R = s.run(law=s.ref) if s.ref is not None else s.E; s.rm, s.rS = s.field("mc", R), s.field("Sc", R); q = s.q.copy(); k = s.rng.integers(KT)      # a Gaussian without cells: new place and width from the prior
+        w = s.law(q)[0]; f0, g0 = s.cheap(q)
+        if w[k] < .02: t = q.copy(); t[KT + k] = s.c0 + 3 * s.rng.normal(); t[2 * KT + k] = math.log(s.rng.exponential() + 1e-3); f1, g1 = s.cheap(t); pr = lambda y: -.5 * (y[KT + k] - s.c0)**2 / 9 + y[2 * KT + k] - math.exp(y[2 * KT + k]); (q, f0, g0) = (t, f1, g1) if math.log(s.rng.random()) < f1 - f0 - pr(t) + pr(q) else (q, f0, g0)
+        for _ in range(2):
+            M = s.mass; p = s.rng.normal(size=len(q)); h0 = f0 - .5 * p @ p; y, f, g = q.copy(), f0, g0; e = s.eps * s.rng.uniform(.7, 1.2)
+            for _ in range(leap):
+                p = p + .5 * e * (M.T @ g); y = y + e * (M @ p)
+                if not np.isfinite(y).all() or np.abs(y[KT:2 * KT] - s.c0).max() > 40 or y[2 * KT:].max() > 2 or y[:KT].max() > 20: f = -np.inf; break
+                f, g = s.cheap(y); p = p + .5 * e * (M.T @ g)
+            a = math.log(s.rng.random()) < f - .5 * p @ p - h0; s.acc.setdefault("hmc", []).append(a)
+            if a: q, f0, g0 = y, f, g
+        if (q == s.q).all(): return
+        E = s.run(law=s.law(q)); T = s.total(E); a = T + s.prior_law(q) - s.lp - s.prior_law(s.q) - f0 + s.cheap(s.q)[0]; ok = math.log(s.rng.random()) < a; s.acc["law"].append(ok)
+        if ok: s.q, s.E, s.lp = q, E, T
+    def set_mass(s):
+        """Shape of the cheap target around the current law (finite differences of the slope)."""
+        s.rm, s.rS = s.field("mc"), s.field("Sc"); g0 = s.cheap(s.q)[1]; n = len(s.q); H = np.empty((n, n)); h = 1e-3
+        for j in range(n): y = s.q.copy(); y[j] += h; H[j] = -(s.cheap(y)[1] - g0) / h
+        w, V = np.linalg.eigh((H + H.T) / 2); s.mass = V / np.sqrt(np.maximum(np.abs(w), .15))
+    def step_phi(s):
+        t = s.phi + s.sc * (np.linalg.cholesky(s.cov + 1e-8 * np.eye(4)) @ s.rng.normal(size=4)) if s.rng.random() < .9 else s.phi + s.rng.normal(size=4) * [1., .5, 1., .05]; q = s.q.copy(); q[KT:2 * KT] += t[3]; q_shift = t[3]; t[3] = 0.
+        if t[0] > 3 or t[0] < -12 or t[2] < -12 or t[2] > 2: s.acc["phi"].append(False); return
+        U = [lowrank(D, l) for D, l in zip(s.g.D2, s.ranges(t))]; E = s.run(U, t, s.law(q)); T = s.total(E); a = T + s.prior_phi(t) + s.prior_law(q) - s.lp - s.prior_phi(s.phi) - s.prior_law(s.q); ok = math.log(s.rng.random()) < a; s.acc["phi"].append(ok)
+        if ok: s.phi, s.q, s.U, s.E, s.lp = t, q, U, E, T
+        s.hist.append(np.r_[s.phi[:3], float(s.law()[0] @ s.law()[1])])
+    def step_g(s):
+        """Elliptical slice sampling of the range field: slices of tissue are independent given the rest."""
+        z, law = math.exp(2 * s.phi[0]), s.law(); cnt = 0
+        for i in range(len(s.g.idx)):
+            y = s.E[i]["ev"] + math.log(s.rng.random()); nu = s.rng.normal(size=len(s.xi[i])); th = s.rng.uniform(0, 2 * math.pi); lo, hi = th - 2 * math.pi, th
+            while True:
+                x = s.xi[i] * math.cos(th) + nu * math.sin(th); l = np.clip(s.phi[1] + math.exp(s.phi[2]) * (s.g.C[s.ru][i] @ x), LLO, LHI); U = lowrank(s.g.D2[i], l); e = ep(s.ds[i], *U, z, law, s.E[i]["lam"], s.E[i]["b"]); cnt += 1
+                if e["ev"] > y or hi - lo < 1e-3: s.xi[i], s.U[i], s.E[i] = x, U, e; break
+                lo, hi = (th, hi) if th < 0 else (lo, th); th = s.rng.uniform(lo, hi)
+        s.lp = s.total(s.E); s.acc["ess"].append(cnt / len(s.g.idx))
+    def step_ru(s):
+        t = int(s.rng.integers(3)); 
+        if t == s.ru: return
+        U = [lowrank(D, l) for D, l in zip(s.g.D2, s.ranges(ru=t))]; E = s.run(U); T = s.total(E); ok = math.log(s.rng.random()) < T - s.lp; s.acc["ru"].append(ok)
+        if ok: s.ru, s.U, s.E, s.lp = t, U, E, T
+    def sweep(s): s.step_law(); s.step_phi(); s.step_phi(); s.step_g(); s.rng.random() < .3 and s.step_ru()
+    def warm(s, n=60):
+        """Finds the likely region and learns the size of the moves; these sweeps are thrown away."""
+        s.ref = None; s.set_mass()
+        for t in range(n):
+            s.sweep()
+            if t in (5, 15, 30, 45): s.set_mass()
+            if t >= 10 and t % 5 == 0: H = np.array(s.hist[len(s.hist) // 3:]); s.cov = np.cov(H.T) + np.diag([1e-3, 1e-3, 1e-3, 1e-6]); s.sc = float(np.clip(s.sc * math.exp(np.mean(s.acc["phi"][-10:]) - .3), .3, 2.)); s.eps = float(np.clip(s.eps * math.exp(np.mean(s.acc["hmc"][-10:]) - .75), .03, .8))
+        s.ref = s.law(); s.set_mass(); [v.clear() for v in s.acc.values()]
+    def new(s):
+        """Map at the hidden cells for the current draw: mean and variance."""
+        g = s.g; m, S = np.zeros(g.nnew), np.full(g.nnew, math.exp(2 * s.phi[0])); z = math.exp(2 * s.phi[0]); om = math.exp(s.phi[2]); L = s.ranges()
+        for i, j in enumerate(g.new):
+            if not len(j): continue
+            W = g.W[s.ru][i]; ln = np.clip(s.phi[1] + om * (W @ s.xi[i] + np.sqrt(np.maximum(1 - (W * W).sum(1), 0)) * s.rng.normal(size=len(j))), LLO, LHI); K = z * gibbs(g.D2n[i], ln, L[i]); e = s.E[i]; m[j] = K @ (e["b"] - e["lam"] * e["m"]); Q = (K * e["lam"]) @ e["A"]; S[j] = np.maximum(z - (K * K * e["lam"]).sum(1) + z * (Q * Q).sum(1), 1e-9)
+        return m, S
+
+def sample(n, N, tis, seed=0, warm=60, draws=200, thin=4, new=None, truth=None, true_s=None, half=None, keep=0):
+    """Runs the chain and accumulates everything over the draws. Outputs per cell: x (log expression) mean and variance, split into 'cell' (what one draw does not know) and 'model' (disagreement between draws); same for the map."""
+    s = Chain(n, N, tis, seed); s.warm(warm); C = len(n); M = 0; a = {k: np.zeros(C) for k in ("x", "x2", "vx", "rate", "s", "s2", "vs", "lr", "u", "us", "low")}; L = []; T = []; ex = []
+    for t in range(draws):
+        s.sweep(); T.append(np.r_[s.phi[:3], s.lp, s.ru, *s.law()])
+        if t % thin: continue
+        M += 1; w, c, v = s.law(); mc, Sc, m, S = (s.field(k) for k in ("mc", "Sc", "m", "S")); o = posterior(*s.d, mc, Sc, w, c, v, _t, _lw); r = np.exp(o[:, :, 0] - o[:, :, 0].max(1, keepdims=True)); r /= r.sum(1, keepdims=True); x = (r * o[:, :, 1]).sum(1); vx = (r * (o[:, :, 2] + o[:, :, 1]**2)).sum(1) - x * x; lev = float(w @ c)
+        for k, y in dict(x=x, x2=x * x, vx=vx, rate=(r * o[:, :, 3]).sum(1), s=m + lev, s2=(m + lev)**2, vs=S, lr=np.concatenate(s.ranges())[np.argsort(np.concatenate(s.g.idx))]).items(): a[k] += y
+        if truth is not None: a["u"] += (r * ndtr((truth[:, None] - o[:, :, 1]) / np.sqrt(o[:, :, 2]))).sum(1)
+        if true_s is not None: a["us"] += ndtr((true_s - m + m.mean()) / np.sqrt(S))
+        if new is not None: L.append(terms(new[0].astype(float), np.log(new[1]), LG[new[0].astype(int)], *s.new(), w, c, v, _t, _lw)[0][:, 0])
+        if half is not None: b, NB = half; TT = N + NB; k = LG[n + b] - LG[n] - LG[b] + n * np.log(N / TT) + b * np.log(NB / TT); f = lambda y, Q: terms(y.astype(float), np.log(Q), LG[y], mc, Sc, w, c, v, _t, _lw)[0][:, 0]; L.append(f(n + b, TT) - f(n, N) + k)
+        if len(ex) < keep: ex.append((s.phi.copy(), s.law(), m + lev, S))
+    a = {k: v / M for k, v in a.items()}; T = np.array(T); return dict(x=a["x"], v_cell=a["vx"], v_model=np.maximum(a["x2"] - a["x"]**2, 0), rate=a["rate"], s=a["s"], vs_cell=a["vs"], vs_model=np.maximum(a["s2"] - a["s"]**2, 0), lr=a["lr"], u=a["u"], us=a["us"], trace=T, acc={k: float(np.mean(v)) if v else np.nan for k, v in s.acc.items()}, score=None if not L else logsumexp(L, 0) - math.log(len(L)), extra=ex)
+def ess(x):
+    """Effective number of independent draws of a trace."""
+    x = np.asarray(x) - np.mean(x); n = len(x); v = x @ x / n
+    if v < 1e-14: return float(n)
+    r = np.array([x[:n - k] @ x[k:] / n / v for k in range(1, n // 2)]); p = r[:-1:2] + r[1::2]; k = np.argmax(p < 0) if (p < 0).any() else len(p); return float(n / max(1 + 2 * p[:k].sum() + 0, 1 / n * 1.))
