@@ -1,0 +1,5 @@
+"""Totals and 95% intervals (bootstrap over slices) of hidden-cell scores. usage: look_ext.py <folder> <task> [first model, second model ...]"""
+import sys, glob, numpy as np, pandas as pd
+f, task = sys.argv[1:3]; ML = sys.argv[3:]; d = pd.concat([pd.read_parquet(x) for x in glob.glob(f"{f}/{task}_*.parquet")]); s = pd.concat([pd.read_parquet(x) for x in glob.glob(f"{f}/slices_{task}_*.parquet")]); b = [c for c in s if c[0] == "b" and c[1:].isdigit()]; key = ["type", "gene"]; d = d[d.model.isin(ML)]; w = d.pivot_table(index=key, columns="model", values="score").dropna(); T = s[s.model.isin(ML)].groupby("model")[b].sum(); rng = np.random.default_rng(0); I = rng.integers(0, len(b), (4000, len(b))); print("pairs", len(w))
+for x, y in zip(ML[:-1], ML[1:]):
+    v = (T.loc[y] - T.loc[x]).to_numpy(); q = v[I].sum(1); e = w[y] - w[x]; top = e.sort_values(ascending=False); print(f"{x} -> {y}: {v.sum():+,.0f} [{np.quantile(q, .025):,.0f}, {np.quantile(q, .975):,.0f}]  better in {(e > 0).mean():.0%} of pairs, by >2 in {(e > 2).mean():.1%}, worse by >2 in {(e < -2).mean():.1%}; best 5% of pairs bring {top.iloc[:max(1, len(top) // 20)].sum() / e.sum():.0%}")
