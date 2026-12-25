@@ -37,7 +37,7 @@ def one(z):
     laws, _, k0, _ = flat(n, N); z0 = np.zeros(len(n))
     for m, L in (("M1", laws[0]), ("M1K", laws[k0 - 1])): p = summary(n, N, z0, z0, L, x); add(m, p[0], p[2], p[4], z0, z0, K=len(L[0]))
     M, c = full(n, N, W["geo"], ks=(4,))
-    for m, k in (("M2", 1), ("M2K", c["k"]), ("M2_4", 4)): g = M[k]; F = g["F"]; p = summary(n, N, *F.without_self(), g["law"], x); add(m, p[0], p[2], p[4], F.m, F.S, K=k, best=c["best"], tau2=g["tau2"], L=g["L"], conv=g["conv"], ev=g["ev"], cvgain=c["cv"][k - 1] - c["cv"][0])
+    for m, k in (("M2", 1), ("M2K", c["k"]), ("M2_4", 4)): g = M[k]; F = g["F"]; p = summary(n, N, *F.without_self(), g["law"], x); add(m, p[0], p[2], p[4], F.m, F.S, K=k, best=c["best"], tau2=g["tau2"], L=g["L"], conv=g["conv"], cut=g["cut"], ev=g["ev"], cvgain=c["cv"][k - 1] - c["cv"][0])
     for o in R: o["seconds"] = time.time() - t0
     return R
 if __name__ == "__main__":

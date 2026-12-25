@@ -67,22 +67,25 @@ def choose(d, m, S, L1, seed=0, kmax=KMAX):
         for k, L in enumerate(laws): P[k, b] = logz(db, m[b], S[b], fit_law(da, m[a], S[a], L, 40)[0])
     s = P.sum(1); b = int(s.argmax()); D = P[b] - P; se = D.std(1) * math.sqrt(len(m)); return laws, s, next(k for k in range(kmax) if k == b or D[k].sum() < se[k]) + 1, b + 1
 
+def cut(F):
+    """Forbid widening (negative precisions) without changing the pull each cell currently exerts on the map."""
+    l = np.maximum(F.lam, 1e-8); F.b = F.b + (l - F.lam) * F.m; F.lam = l
 def fit(n, N, blocks, Us, L, tau2=None, init=None, iters=60, tol=.02, inner=6):
-    """Map and law together. init = (site precisions, site means) of a previous fit."""
-    d = (n.astype(float), np.log(N), LG[n.astype(int)]); C = len(n); z0 = np.zeros(C); F = Field(blocks, Us, tau2 or .3 * float((L[0] * L[2]).sum()) + .02, C)
-    if init is not None: F.lam, F.b = np.maximum(init[0], 1e-8), init[1].copy(); F.solve(False)
-    else: F.m[:] = 0; F.S[:] = F.size; F.Sb = np.concatenate([[0.]] * C); [F.Sb.__setitem__(i, F.size * (U * U).sum(1)) for i, U in zip(blocks, Us)]; F.res = F.size - F.Sb; F.ld = 0.
-    last, conv = -np.inf, False
+    """Map and law together. init = Field of a previous fit (its cell summaries are the starting point).
+    Cells that hesitate between two Gaussians may widen the map's uncertainty; allowed after 4 steps, and switched off for this fit if it runs out of control (reported as 'cut')."""
+    d = (n.astype(float), np.log(N), LG[n.astype(int)]); C = len(n); F = Field(blocks, Us, tau2 or .3 * float((L[0] * L[2]).sum()) + .02, C); neg = NEG
+    if init is not None: F.lam, F.b, F.m = init.lam.copy(), init.b.copy(), init.m.copy(); cut(F)
+    else: F.b[:] = 0
+    F.solve(False); last, conv = -np.inf, False
     for it in range(iters):
-        m, S = F.without_self(); Sb = np.maximum(S - F.res, 1e-12)
-        L, _ = fit_law(d, m, S, L, inner); o, _ = terms(*d, m, S, *L, _t, _lw); ev = o[:, 0].sum() + (F.joint_correction() if it or init is not None else -np.inf)
-        if it > 2 and abs(ev - last) < tol: conv = True; break
-        last = ev; k = 1 + Sb * o[:, 2]; k = np.maximum(k, .05); lam = np.maximum(-o[:, 2] / k, (-NEG / np.maximum(Sb, 1e-6)) if NEG else 1e-8); b = o[:, 1] + lam * (m + Sb * o[:, 1]); rho = 1. if it < 4 else .7       # EP site: matches mean m + Sb g and variance Sb + Sb^2 h of the map given the cell
-        F.lam = (1 - rho) * F.lam + rho * lam; F.b = (1 - rho) * F.b + rho * b; g = F.solve(True)
-        if F.S.max() > 3 * F.size: F.lam = np.maximum(F.lam, 1e-8); g += F.solve(True)      # widening went out of control: forbid it for this step
+        m, S = F.without_self(); Sb = np.maximum(S - F.res, 1e-12); L, _ = fit_law(d, m, S, L, inner); o, _ = terms(*d, m, S, *L, _t, _lw); ev = o[:, 0].sum() + F.joint_correction()
+        if it > 5 and abs(ev - last) < tol: conv = True; break
+        last = ev; k = np.maximum(1 + Sb * o[:, 2], .05); lam = np.maximum(-o[:, 2] / k, (-neg / np.maximum(Sb, 1e-6)) if neg and it > 3 else 1e-8); b = o[:, 1] + lam * (m + Sb * o[:, 1]); rho = 1. if it < 4 else .6      # EP site: gives the map the mean m + Sb g and variance Sb + Sb^2 h it has once the cell is seen
+        F.lam = (1 - rho) * F.lam + rho * lam; F.b = (1 - rho) * F.b + rho * b; keep = F.m.copy(); g = F.solve(True)
+        if neg and F.S.max() > 1.5 * F.size: neg = 0; F.m = keep; F.b += g * F.lam; cut(F); g = F.solve(True)
         L = (L[0], L[1] + np.clip(g, -1, 1), L[2])
         if it: F.size = float(np.clip(F.size * np.clip((F.quad + 1e-9) / max(F.df, 1e-9), .2, 5), 1e-6, 20))
-    return dict(F=F, law=L, ev=float(ev), tau2=F.size, it=it, conv=conv, K=len(L[0]))
+    return dict(F=F, law=L, ev=float(ev), tau2=F.size, it=it, conv=conv, K=len(L[0]), cut=neg != NEG)
 
 def flat(n, N, kmax=KMAX):
     """No map: laws for K = 1..kmax and the chosen K."""
@@ -91,7 +94,7 @@ def flat(n, N, kmax=KMAX):
 def climb(n, N, geo, j, L, tau2=None, sites=None):
     """Range of the map by evidence: start at LS[j], move to a neighbouring range while it improves."""
     seen = {}
-    def go(q): w = seen[min(seen, key=lambda u: abs(u - q))] if seen else None; seen[q] = fit(n, N, geo.blocks, geo.R(0, LS[q]), w["law"] if w else L, w["tau2"] if w else tau2, (w["F"].lam, w["F"].b) if w else sites)
+    def go(q): w = seen[min(seen, key=lambda u: abs(u - q))] if seen else None; seen[q] = fit(n, N, geo.blocks, geo.R(0, LS[q]), w["law"] if w else L, w["tau2"] if w else tau2, w["F"] if w else sites)
     go(j)
     while True:
         b = max(seen, key=lambda q: seen[q]["ev"]); T = [q for q in (b - 1, b + 1) if 0 <= q < len(LS) and q not in seen]
@@ -100,7 +103,7 @@ def climb(n, N, geo, j, L, tau2=None, sites=None):
 def full(n, N, geo, ks=(4,)):
     """1) one Gaussian + map; 2) K chosen by prediction inside these cells; 3) map, range and law refitted together with K Gaussians (and for every K in ks)."""
     mu, lv = moments(n, N); r = climb(n, N, geo, 2, (np.ones(1), np.r_[mu], np.r_[math.exp(lv) * .7])); d = (n.astype(float), np.log(N), LG[n.astype(int)]); laws, s, k, best = choose(d, *r["F"].without_self(), r["law"]); R = {1: r}
-    for K in sorted(set(ks) | {k} - {1}): R[K] = climb(n, N, geo, LS.index(r["L"]), laws[K - 1], r["tau2"], (r["F"].lam, r["F"].b))
+    for K in sorted(set(ks) | {k} - {1}): R[K] = climb(n, N, geo, LS.index(r["L"]), laws[K - 1], r["tau2"], r["F"])
     return R, dict(k=k, best=best, cv=s)
 
 def summary(n, N, m, S, L, truth=None):
