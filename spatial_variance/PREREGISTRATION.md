@@ -16,6 +16,13 @@ Extra, not a main score: hidden patches (whole discs of tissue hidden).
 - Simulations: development seed 11, final seed 200. Mouse 2 stays closed until the method is frozen and the user agrees.
 - The number of Gaussians is a description of a shape, not a number of biological states.
 
+## Smoothness (range) of the map: rule written on 2026-12-25 before the full mouse 1 run (seen before: development simulations seed 31, and two small cell types, Sncg and L6 IT Car3)
+M2K = one range chosen; AVG = ranges and map sizes averaged; LOC = AVG and "range varying in space" weighted by their evidence.
+- LOC is adopted if (a) total score on hidden cells AND on hidden patches beats M2K, 95% interval above 0 (bootstrap over slices); (b) in simulations its map coverage is closer to 90% than M2K's, and the median map error is not more than 1% larger in any scenario where one range is true. If only AVG passes, AVG is adopted. If none passes, M2K stays.
+- LOC against AVG is reported in the same way: does the VARYING range add something beyond averaging? If not, AVG is preferred (simpler).
+- Confirmation simulations: seed 300, run once after the choice.
+- Atlas (other lab, never used for this model): reported as an external test, not used to tune anything.
+
 # PREVIOUS PHASE (put aside)
 # Fixed before opening mouse 2, the final simulations and the atlas (2026-12-25)
 Development used: mouse 1 (all), simulations with seeds 1 to 5 (final simulations: seed 100). Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.
