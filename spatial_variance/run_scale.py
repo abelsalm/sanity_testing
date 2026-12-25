@@ -18,7 +18,7 @@ if __name__ == "__main__":
     hid = np.random.default_rng(11).random(len(NT)) < .1 if task == "cells" else patches(XY, sec) if task == "patch" else np.zeros(len(NT), bool)
     for t in types.split(","):
         k = (meta.cell_class == t).to_numpy(); i, j = np.where(k & ~hid)[0], np.where(k & hid)[0]; g = Geometry(XY[i], sec[i], *((XY[j], sec[j]) if len(j) else (None, None))); [g.R(0, L) for L in LS + RUS]; g.D2 = [cdist(p, p, "sqeuclidean") for p in g.P]; T[t] = dict(i=i, j=j, geo=g)
-    J = sorted([(t, g) for t in T for g in range(len(genes))], key=lambda z: -len(T[z[0]]["i"]) * math.sqrt(C[T[z[0]]["i"][:2000], z[1]].mean() + .05)); R, P, maps = [], [], {}; print(len(J), "pairs, hidden", hid.mean().round(3), f"ready {time.time()-t0:.0f}s", flush=True)
+    only = os.environ.get("GENES"); J = sorted([(t, g) for t in T for g in range(len(genes)) if not only or genes[g] in only.split("+")], key=lambda z: -len(T[z[0]]["i"]) * math.sqrt(C[T[z[0]]["i"][:2000], z[1]].mean() + .05)); R, P, maps = [], [], {}; print(len(J), "pairs, hidden", hid.mean().round(3), f"ready {time.time()-t0:.0f}s", flush=True)
     with Pool(int(os.environ.get("SLURM_CPUS_PER_TASK", 4))) as p:
         for u, (z, (r, per, k)) in enumerate(zip(J, p.imap(one, J, 1))):
             R += r; P += [dict(type=z[0], gene=genes[z[1]], model=m, **{f"b{u}": x for u, x in enumerate(v)}) for m, v in per.items()]
