@@ -43,7 +43,7 @@ def pack(L): return np.r_[np.log(L[0]), L[1], np.log(L[2])]
 def unpack(p): K = len(p) // 3; w = np.exp(p[:K] - p[:K].max()); w = np.maximum(w / w.sum(), 1e-6); return w / w.sum(), p[K:2 * K].copy(), np.exp(p[2 * K:])
 def fit_law(d, m, S, L, iters=60):
     """Best law given what the neighbours predict (m, S). Very weak pull (worth about one cell) towards ordinary values, so that a Gaussian cannot collapse or run away."""
-    n, lN, lg = d; K = len(L[0]); c0 = math.log(max(n.sum(), .5) / np.exp(lN).sum()); x0 = pack(L); x0[:K] -= x0[:K].mean(); bd = [(-7, 7)] * K + [(c0 - 9, c0 + 6)] * K + [(-5, 2.5)] * K
+    n, lN, lg = d; K = len(L[0]); c0 = math.log(max(n.sum(), .5) / np.exp(lN).sum()); x0 = pack(L); x0[:K] -= x0[:K].mean(); bd = [(-7, 7)] * K + [(c0 - 9, c0 + 6)] * K + [(-8, 2.5)] * K
     def f(p):
         w, a, v = unpack(p); o, G = terms(n, lN, lg, m, S, w, a, v, _t, _lw); y = p[2 * K:] - math.log(.3); pen = .5 * (y**2).sum() / 4 + .5 * ((a - c0)**2).sum() / 9 - np.log(w).sum(); G = G.copy(); G[:K] += 1 - K * w; G[K:2 * K] -= (a - c0) / 9; G[2 * K:] -= y / 4
         return -o[:, 0].sum() + pen, -G
