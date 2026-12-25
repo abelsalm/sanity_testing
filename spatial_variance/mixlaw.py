@@ -70,7 +70,7 @@ def choose(d, m, S, L1, seed=0, kmax=KMAX):
 def cut(F):
     """Forbid widening (negative precisions) without changing the pull each cell currently exerts on the map."""
     l = np.maximum(F.lam, 1e-8); F.b = F.b + (l - F.lam) * F.m; F.lam = l
-def fit(n, N, blocks, Us, L, tau2=None, init=None, iters=60, tol=.02, inner=6):
+def fit(n, N, blocks, Us, L, tau2=None, init=None, iters=60, tol=.02, inner=6, hold=False):
     """Map and law together. init = Field of a previous fit (its cell summaries are the starting point).
     Cells that hesitate between two Gaussians may widen the map's uncertainty; allowed after 4 steps, and switched off for this fit if it runs out of control (reported as 'cut')."""
     d = (n.astype(float), np.log(N), LG[n.astype(int)]); C = len(n); F = Field(blocks, Us, tau2 or .3 * float((L[0] * L[2]).sum()) + .02, C); neg = NEG
@@ -85,7 +85,7 @@ def fit(n, N, blocks, Us, L, tau2=None, init=None, iters=60, tol=.02, inner=6):
         if neg and not F.without_self()[1].max() < 1.5 * F.size:      # what the neighbours predict cannot be (much) vaguer than the prior
             neg = 0; F.m = keep; F.b += g * F.lam; cut(F); g = F.solve(True)
         L = (L[0], L[1] + np.clip(g, -1, 1), L[2])
-        if it: F.size = float(np.clip(F.size * np.clip((F.quad + 1e-9) / max(F.df, 1e-9), .2, 5), 1e-6, 20))
+        if it and not hold: F.size = float(np.clip(F.size * np.clip((F.quad + 1e-9) / max(F.df, 1e-9), .2, 5), 1e-6, 20))
     return dict(F=F, law=L, ev=float(ev), tau2=F.size, it=it, conv=conv, K=len(L[0]), cut=neg != NEG)
 
 def flat(n, N, kmax=KMAX):
