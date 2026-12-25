@@ -35,6 +35,8 @@ def one(z):
 if __name__ == "__main__":
     src, out, task, types = sys.argv[1:5]; ng = int(sys.argv[5]) if len(sys.argv) > 5 else 0; os.makedirs(out, exist_ok=True); genes = open(f"{src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{src}/input/meta.parquet"); C = np.load(f"{src}/input/counts.npy"); NT = C.sum(1).astype(float); XY = meta[["coord_X", "coord_Y"]].to_numpy(); sec = pd.factorize(meta.cell_section, sort=True)[0]; NSEC = sec.max() + 1
     SRC = np.load(f"{src}/input/half.npy") if task == "half" else C; NS = SRC.sum(1).astype(float); ok = (NS > 0) & (NT - NS > 0) if task == "half" else np.ones(len(NT), bool); hid = np.random.default_rng(11).random(len(NT)) < .1 if task == "cells" else patches(XY, sec) if task == "patch" else np.zeros(len(NT), bool); T = {}; t0 = time.time()
+    if os.environ.get("DROP"):      # control: remove cells whose counts are better explained by the average profile of another type than by their own label
+        TY = meta.cell_class.unique().tolist(); lab = np.array([TY.index(x) for x in meta.cell_class]); pr = np.log(np.stack([(C[lab == u].sum(0) + .5) / (C[lab == u].sum() + .5 * C.shape[1]) for u in range(len(TY))]).T); bad = np.concatenate([(C[u:u + 20000].astype(float) @ pr).argmax(1) for u in range(0, len(C), 20000)]) != lab; ok &= ~bad; print("cells removed", bad.mean().round(3))
     for t in types.split(","):
         k = np.ones(len(NT), bool) if t == "POOL" else (meta.cell_class == t).to_numpy(); i, j = np.where(k & ~hid & ok)[0], np.where(k & hid & ok)[0]; T[t] = dict(i=i, j=j, geo=None)
         if t != "POOL": T[t]["geo"] = Geometry(XY[i], sec[i], *((XY[j], sec[j]) if len(j) else (None, None))); [T[t]["geo"].R(0, L) for L in LS]
