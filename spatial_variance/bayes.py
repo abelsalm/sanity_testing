@@ -156,9 +156,9 @@ class Chain:
             W = g.W[s.ru][i]; ln = np.clip(s.phi[1] + om * (W @ s.xi[i] + np.sqrt(np.maximum(1 - (W * W).sum(1), 0)) * s.rng.normal(size=len(j))), LLO, LHI); K = z * gibbs(g.D2n[i], ln, L[i]); e = s.E[i]; m[j] = K @ (e["b"] - e["lam"] * e["m"]); Q = (K * e["lam"]) @ e["A"]; S[j] = np.maximum(z - (K * K * e["lam"]).sum(1) + z * (Q * Q).sum(1), 1e-9)
         return m, S
 
-def sample(n, N, tis, seed=0, warm=60, draws=200, thin=4, new=None, truth=None, true_s=None, half=None, keep=0, c0=None):
+def sample(n, N, tis, seed=0, warm=60, draws=200, thin=4, new=None, truth=None, true_s=None, half=None, keep=0, c0=None, quant=0):
     """Runs the chain and accumulates everything over the draws. Outputs per cell: x (log expression) mean and variance, split into 'cell' (what one draw does not know) and 'model' (disagreement between draws); same for the map."""
-    s = Chain(n, N, tis, seed, c0); s.warm(warm); C = len(n); M = 0; a = {k: np.zeros(C) for k in ("x", "x2", "vx", "rate", "s", "s2", "vs", "lr", "u", "us", "low")}; L = []; T = []; ex = []
+    s = Chain(n, N, tis, seed, c0); s.warm(warm); C = len(n); M = 0; a = {k: np.zeros(C) for k in ("x", "x2", "vx", "rate", "s", "s2", "vs", "lr", "u", "us", "low")}; L = []; T = []; ex = []; Z = []
     for t in range(draws):
         s.sweep(); T.append(np.r_[s.phi[:3], s.lp, s.ru, *s.law()])
         if t % thin: continue
@@ -168,8 +168,11 @@ def sample(n, N, tis, seed=0, warm=60, draws=200, thin=4, new=None, truth=None, 
         if true_s is not None: a["us"] += ndtr((true_s - m + m.mean()) / np.sqrt(S))
         if new is not None: L.append(terms(new[0].astype(float), np.log(new[1]), LG[new[0].astype(int)], *s.new(), w, c, v, _t, _lw)[0][:, 0])
         if half is not None: b, NB = half; TT = N + NB; k = LG[n + b] - LG[n] - LG[b] + n * np.log(N / TT) + b * np.log(NB / TT); f = lambda y, Q: terms(y.astype(float), np.log(Q), LG[y], mc, Sc, w, c, v, _t, _lw)[0][:, 0]; L.append(f(n + b, TT) - f(n, N) + k)
+        if quant:      # `quant` random values of x per cell and draw: they give the plausible range of each cell
+            cr = r.cumsum(1)
+            for _ in range(quant): k = (s.rng.random(C)[:, None] > cr).sum(1).clip(0, KT - 1); I = np.arange(C); Z.append((o[I, k, 1] + np.sqrt(o[I, k, 2]) * s.rng.normal(size=C)).astype(np.float32))
         if len(ex) < keep: ex.append((s.phi.copy(), s.law(), m + lev, S))
-    a = {k: v / M for k, v in a.items()}; T = np.array(T); return dict(x=a["x"], v_cell=a["vx"], v_model=np.maximum(a["x2"] - a["x"]**2, 0), rate=a["rate"], s=a["s"], vs_cell=a["vs"], vs_model=np.maximum(a["s2"] - a["s"]**2, 0), lr=a["lr"], u=a["u"], us=a["us"], trace=T, acc={k: float(np.mean(v)) if v else np.nan for k, v in s.acc.items()}, score=None if not L else logsumexp(L, 0) - math.log(len(L)), extra=ex)
+    a = {k: v / M for k, v in a.items()}; T = np.array(T); return dict(x=a["x"], v_cell=a["vx"], v_model=np.maximum(a["x2"] - a["x"]**2, 0), rate=a["rate"], s=a["s"], vs_cell=a["vs"], vs_model=np.maximum(a["s2"] - a["s"]**2, 0), lr=a["lr"], u=a["u"], us=a["us"], trace=T, acc={k: float(np.mean(v)) if v else np.nan for k, v in s.acc.items()}, score=None if not L else logsumexp(L, 0) - math.log(len(L)), extra=ex, xs=np.array(Z) if Z else None)
 def ess(x):
     """Effective number of independent draws of a trace."""
     x = np.asarray(x) - np.mean(x); n = len(x); v = x @ x / n
