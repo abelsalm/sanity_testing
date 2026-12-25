@@ -2,7 +2,7 @@
 import math, numpy as np
 from numba import njit
 from scipy.spatial.distance import cdist
-from core import _cell, _t, _lw, ZQ, WQ, basis, corr, fit, log_predictive
+from core import _cell, _t, _lw, ZQ, WQ, basis, corr, evidence, fit, log_predictive
 LS = [100., 200., 400., 800., 1600.]
 
 class Geometry:
