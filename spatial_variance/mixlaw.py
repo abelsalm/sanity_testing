@@ -70,7 +70,7 @@ def choose(d, m, S, L1, seed=0, kmax=KMAX):
 def fit(n, N, blocks, Us, L, tau2=None, init=None, iters=60, tol=.02, inner=6):
     """Map and law together. init = (site precisions, site means) of a previous fit."""
     d = (n.astype(float), np.log(N), LG[n.astype(int)]); C = len(n); z0 = np.zeros(C); F = Field(blocks, Us, tau2 or .3 * float((L[0] * L[2]).sum()) + .02, C)
-    if init is not None: F.lam, F.b = init[0].copy(), init[1].copy(); F.solve(False)
+    if init is not None: F.lam, F.b = np.maximum(init[0], 1e-8), init[1].copy(); F.solve(False)
     else: F.m[:] = 0; F.S[:] = F.size; F.Sb = np.concatenate([[0.]] * C); [F.Sb.__setitem__(i, F.size * (U * U).sum(1)) for i, U in zip(blocks, Us)]; F.res = F.size - F.Sb; F.ld = 0.
     last, conv = -np.inf, False
     for it in range(iters):
@@ -78,7 +78,9 @@ def fit(n, N, blocks, Us, L, tau2=None, init=None, iters=60, tol=.02, inner=6):
         L, _ = fit_law(d, m, S, L, inner); o, _ = terms(*d, m, S, *L, _t, _lw); ev = o[:, 0].sum() + (F.joint_correction() if it or init is not None else -np.inf)
         if it > 2 and abs(ev - last) < tol: conv = True; break
         last = ev; k = 1 + Sb * o[:, 2]; k = np.maximum(k, .05); lam = np.maximum(-o[:, 2] / k, (-NEG / np.maximum(Sb, 1e-6)) if NEG else 1e-8); b = o[:, 1] + lam * (m + Sb * o[:, 1]); rho = 1. if it < 4 else .7       # EP site: matches mean m + Sb g and variance Sb + Sb^2 h of the map given the cell
-        F.lam = (1 - rho) * F.lam + rho * lam; F.b = (1 - rho) * F.b + rho * b; g = F.solve(True); L = (L[0], L[1] + np.clip(g, -1, 1), L[2])
+        F.lam = (1 - rho) * F.lam + rho * lam; F.b = (1 - rho) * F.b + rho * b; g = F.solve(True)
+        if F.S.max() > 3 * F.size: F.lam = np.maximum(F.lam, 1e-8); g += F.solve(True)      # widening went out of control: forbid it for this step
+        L = (L[0], L[1] + np.clip(g, -1, 1), L[2])
         if it: F.size = float(np.clip(F.size * np.clip((F.quad + 1e-9) / max(F.df, 1e-9), .2, 5), 1e-6, 20))
     return dict(F=F, law=L, ev=float(ev), tau2=F.size, it=it, conv=conv, K=len(L[0]))
 
