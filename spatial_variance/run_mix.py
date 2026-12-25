@@ -29,7 +29,7 @@ def one(z):
     if t == "POOL": add("M0", laws[0], None, None); add("M0_4", laws[3], None, None); return R, per, None
     add("M1", laws[0], None, None); add("M1K", laws[k0 - 1], None, None); M, c = full(n, N, W["geo"]); keep = None
     for m, k in (("M2", 1), ("M2K", c["k"]), ("M2_4", 4)):
-        r = M[k]; fs = r["F"].without_self(); st = fs if task in ("half", "all") else new_state(r, W["geo"]); add(m, r["law"], st, fs, best=c["best"], L=r["L"], tau2=r["tau2"], ev=r["ev"], conv=r["conv"], cut=r["cut"], cv=(c["cv"] - c["cv"][0]).tolist(), sd_map=float(r["F"].m.std()), seconds=time.time() - t0)
+        r = M[k]; fs = r["F"].without_self(); st = fs if task in ("half", "all") else new_state(r, W["geo"]); add(m, r["law"], st, fs, best=c["best"], range_um=r["L"], tau2=r["tau2"], ev=r["ev"], conv=r["conv"], cut=r["cut"], cv=(c["cv"] - c["cv"][0]).tolist(), sd_map=float(r["F"].m.std()), seconds=time.time() - t0)
         if task == "all" and m in ("M2", "M2K"): p = summary(n, N, *fs, r["law"]); lo = int(np.argmin(r["law"][1])); q = np.stack([r["F"].m, np.sqrt(r["F"].S), p[0], np.sqrt(p[1]), p[3][:, lo] if k > 1 else zi]).astype(np.float32); keep = q if keep is None else np.concatenate([keep, q])
     return R, per, keep
 if __name__ == "__main__":
