@@ -1,14 +1,15 @@
 """Other methods scored on the SAME hidden cells as run_real.py (task cells): log-probability of the hidden counts.
  NB       one negative binomial (gamma law) per type, no space                kNN   mean of the 20 nearest visible cells of the type and slice (shrunk to the type mean), gamma law
  GPc      NoVaTeST's first model: Gaussian process with constant noise        NoVaTeST  its varying-noise model. Both work on transformed values; converted to count probabilities with the interval n-1/2..n+1/2
-usage: baselines.py <mouse folder> <out>"""
+usage: baselines.py <mouse folder> <out> [patch: hide whole discs of tissue instead of 10% of the cells]"""
 import sys, os, time, math, numpy as np, pandas as pd
 from multiprocessing import Pool
 from scipy.spatial import cKDTree
 from scipy.special import gammaln, log_ndtr
 from scipy.optimize import minimize_scalar, curve_fit
 import novatest as nv
-src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); genes = open(f"{src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{src}/input/meta.parquet"); C = np.load(f"{src}/input/counts.npy"); N = C.sum(1).astype(float); hidden = np.random.default_rng(11).random(len(meta)) < .1; XY = meta[["coord_X", "coord_Y"]].to_numpy(); sec = pd.factorize(meta.cell_section, sort=True)[0]; GRID = [100., 200., 400., 800., 1600.]
+from run_mix import patches
+src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); genes = open(f"{src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{src}/input/meta.parquet"); C = np.load(f"{src}/input/counts.npy"); N = C.sum(1).astype(float); XY = meta[["coord_X", "coord_Y"]].to_numpy(); sec = pd.factorize(meta.cell_section, sort=True)[0]; PATCH = len(sys.argv) > 3 and sys.argv[3] == 'patch'; hidden = patches(XY, sec) if PATCH else np.random.default_rng(11).random(len(meta)) < .1; GRID = [100., 200., 400., 800., 1600.]
 def nb(n, mu, r): return gammaln(n + r) - gammaln(r) - gammaln(n + 1) + r * np.log(r / (r + mu)) + n * np.log(np.maximum(mu, 1e-12) / (r + mu))
 def rfit(n, mu): o = minimize_scalar(lambda a: -nb(n, mu, math.exp(a)).sum(), bounds=(-5, 9), method="bounded"); return math.exp(o.x)
 def ldiff(a, b): return b + np.log1p(-np.exp(np.minimum(a - b, -1e-12)))      # log(exp(b) - exp(a)), b > a
@@ -36,4 +37,4 @@ def one(t):
 if __name__ == "__main__":
     t0 = time.time(); T = meta.cell_class.value_counts().index.tolist()
     with Pool(int(os.environ.get("SLURM_CPUS_PER_TASK", 4))) as p: R = sum(p.imap_unordered(one, T, 1), [])
-    d = pd.DataFrame(R); d.to_parquet(f"{out}/baselines.parquet"); print(d.groupby("model").score.sum().round(0).to_dict(), f"done {time.time()-t0:.0f}s")
+    d = pd.DataFrame(R); d.to_parquet(f"{out}/baselines{"_patch" if PATCH else ""}.parquet"); print(d.groupby("model").score.sum().round(0).to_dict(), f"done {time.time()-t0:.0f}s")
