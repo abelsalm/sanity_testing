@@ -13,7 +13,7 @@ from scipy.spatial import cKDTree
 import scipy.sparse as sp
 src, mp, out = sys.argv[1:4]; only = sys.argv[4] if len(sys.argv) > 4 else None; os.makedirs(out, exist_ok=True)
 genes = open(f"{src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{src}/input/meta.parquet"); C = np.load(f"{src}/input/counts.npy").astype(float); NT = C.sum(1)
-types = meta.cell_class.value_counts().index.tolist(); types = [only] if only else types; X = np.linspace(-7, 4, 221); d = X[1] - X[0]; U = np.exp(X)
+types = meta.cell_class.value_counts().index.tolist(); types = only.split(",") if only else types; X = np.linspace(-7, 4, 221); d = X[1] - X[0]; U = np.exp(X)
 def nrm(w): return w - logsumexp(w)
 def W(k, p):
     ln = lambda a, s: nrm(-.5 * ((X - a) / np.exp(s))**2)
@@ -54,4 +54,4 @@ if __name__ == "__main__":
         for R, D, K in ((20, NEAR, NN), (100, RING, RN)): m = tt.sparse_distance_matrix(tree, R, output_type="coo_matrix"); k = OTH[t][m.col]; D[t] = sp.csr_matrix((np.ones(k.sum()), (m.row[k], m.col[k])), m.shape); K[t] = np.asarray(D[t].sum(1)).ravel()
     q = [(t, genes.index(g)) for t in types for g in MAP[t]]; print(len(q), "pairs", flush=True)
     with Pool(int(os.environ.get("SLURM_CPUS_PER_TASK", 4))) as p: r = [x for x in p.imap_unordered(one, q, 2) if x]
-    pd.DataFrame(r).to_csv(f"{out}/laws{'_' + only.replace('/', '-') if only else ''}.csv", index=False); print("done", len(r))
+    pd.DataFrame(r).to_csv(f"{out}/laws{'_' + only.replace("/", "-").replace(" ", "_")[:40] if only else ''}.csv", index=False); print("done", len(r))
