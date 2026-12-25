@@ -8,7 +8,7 @@ usage: within.py sim <folder with data_*.pkl> <out.csv> | sim7 <reps> <out.csv> 
 import sys, os, time, glob, pickle, numpy as np, pandas as pd
 from multiprocessing import Pool
 from ladder import *
-import core
+import core; from core import _t, _lw
 Z1, W1 = np.zeros(1), np.ones(1)
 def scores(n, N, r):
     n = n.astype(float); z = np.zeros(len(n)); m, S = r["fs"].without_self(); return core.variance_terms(n, np.log(N), np.array([math.lgamma(a + 1) for a in n]), r["mu"], m, S, r["lv"], z, z, _t, _lw, Z1, W1)[:, 1], np.log(N) + m
