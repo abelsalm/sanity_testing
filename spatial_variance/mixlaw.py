@@ -86,18 +86,19 @@ def flat(n, N, kmax=KMAX):
     """No map: laws for K = 1..kmax and the chosen K."""
     d = (n.astype(float), np.log(N), LG[n.astype(int)]); z = np.zeros(len(n)); mu, lv = moments(n, N); laws, s, k, b = choose(d, z, z, (np.ones(1), np.r_[mu], np.r_[math.exp(lv)]), kmax=kmax); return laws, s, k, b
 
-def full(n, N, geo, ks=(2, 3, 4), L1=None):
-    """One Gaussian + map (range L by evidence), then K chosen, then map and law refitted together for every K asked."""
-    if L1 is None: mu, lv = moments(n, N); L1 = (np.ones(1), np.r_[mu], np.r_[math.exp(lv) * .7])
-    seen = {}; i = 2
-    def go(j): w = seen.get(min(seen, key=lambda q: abs(q - j))) if seen else None; seen[j] = fit(n, N, geo.blocks, geo.R(0, LS[j]), w["law"] if w else L1, w["tau2"] if w else None, (w["F"].lam, w["F"].b) if w else None)
-    go(i)
+def climb(n, N, geo, j, L, tau2=None, sites=None):
+    """Range of the map by evidence: start at LS[j], move to a neighbouring range while it improves."""
+    seen = {}
+    def go(q): w = seen[min(seen, key=lambda u: abs(u - q))] if seen else None; seen[q] = fit(n, N, geo.blocks, geo.R(0, LS[q]), w["law"] if w else L, w["tau2"] if w else tau2, (w["F"].lam, w["F"].b) if w else sites)
+    go(j)
     while True:
-        b = max(seen, key=lambda j: seen[j]["ev"]); T = [j for j in (b - 1, b + 1) if 0 <= j < len(LS) and j not in seen]
-        if not T: break
-        for j in T: go(j)
-    r = seen[b]; r["L"] = LS[b]; d = (n.astype(float), np.log(N), LG[n.astype(int)]); laws, s, k, best = choose(d, *r["F"].without_self(), r["law"]); R = {1: r}
-    for K in sorted(set(ks) | {k} - {1}): q = fit(n, N, geo.blocks, geo.R(0, LS[b]), laws[K - 1], r["tau2"], (r["F"].lam, r["F"].b)); q["L"] = LS[b]; R[K] = q
+        b = max(seen, key=lambda q: seen[q]["ev"]); T = [q for q in (b - 1, b + 1) if 0 <= q < len(LS) and q not in seen]
+        if not T: r = seen[b]; r["L"] = LS[b]; return r
+        for q in T: go(q)
+def full(n, N, geo, ks=(4,)):
+    """1) one Gaussian + map; 2) K chosen by prediction inside these cells; 3) map, range and law refitted together with K Gaussians (and for every K in ks)."""
+    mu, lv = moments(n, N); r = climb(n, N, geo, 2, (np.ones(1), np.r_[mu], np.r_[math.exp(lv) * .7])); d = (n.astype(float), np.log(N), LG[n.astype(int)]); laws, s, k, best = choose(d, *r["F"].without_self(), r["law"]); R = {1: r}
+    for K in sorted(set(ks) | {k} - {1}): R[K] = climb(n, N, geo, LS.index(r["L"]), laws[K - 1], r["tau2"], (r["F"].lam, r["F"].b))
     return R, dict(k=k, best=best, cv=s)
 
 def summary(n, N, m, S, L, truth=None):
