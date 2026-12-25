@@ -23,6 +23,13 @@ M2K = one range chosen; AVG = ranges and map sizes averaged; LOC = AVG and "rang
 - Confirmation simulations: seed 300, run once after the choice.
 - Atlas (other lab, never used for this model): reported as an external test, not used to tune anything.
 
+## One posterior for everything (bayes.py): rule written on 2026-12-25 before any real-data comparison and before the first complete simulations
+FB = priors on every unknown, draws from the posterior. LOC = the previous adopted model (grid averages + evidence weights, law chosen and plugged in). Asked by the user for elegance and honesty of the error bars, so FB does not need to win the prediction score; it must not lose.
+- Validity: genes drawn from the model's own priors (PR): 90% intervals of map and expression contain the truth 88-92% of the time.
+- FB is adopted if (a) validity holds; (b) on the usual simulations its map and expression coverages are, on average over scenarios, at least as close to 90% as LOC's; (c) on hidden cells and hidden patches of mouse 1 (the same random pairs for both, seed 2024) the total score is not worse than LOC: lower end of the 95% interval of FB - LOC above -0.1% of the gain of LOC over M1.
+- "Artificially smoothed?": size (sd over cells) of the estimated map against the true one, for one chosen fit, averages and FB, and for single draws of FB.
+- Confirmation simulations: seed 500, once, with M2K and LOC on the same genes.
+
 # PREVIOUS PHASE (put aside)
 # Fixed before opening mouse 2, the final simulations and the atlas (2026-12-25)
 Development used: mouse 1 (all), simulations with seeds 1 to 5 (final simulations: seed 100). Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.
