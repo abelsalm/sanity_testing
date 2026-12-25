@@ -70,11 +70,11 @@ if sys.argv[1] == "mcmc":     # exact sampling (elliptical slice sampling) with 
 if sys.argv[1] == "evidence":     # log evidence of 'v varies' and of 'v constant' by brute-force importance sampling on tiny data sets, against ours
     seed = int(sys.argv[2]); rng = np.random.default_rng(seed); C = 25; P = rng.uniform(0, 300, (C, 2)); Dm = cdist(P, P); N = np.full(C, 300.); mu, lv, tau2, om2 = math.log(.03), math.log(.3), .6, 1.; Rs, Rh = corr(Dm, 80., "m32"), corr(Dm, 200., "m32"); I = np.eye(C)
     Ls = np.linalg.cholesky(tau2*Rs+1e-9*I); Lh = np.linalg.cholesky(om2*Rh+1e-9*I); n = rng.poisson(N*np.exp(mu+Ls@rng.normal(size=C)+rng.normal(size=C)*np.exp((lv+(Lh@rng.normal(size=C) if seed % 2 else 0))/2))).astype(float); lg = np.array([math.lgamma(a+1) for a in n]); Us, Uh = core.basis(Rs, 1e-6)[0], core.basis(Rh, 1e-6)[0]
-    for name, o in (("constant", 1e-6), ("varies", om2)):
-        r = fit(n, N, [np.arange(C)], [Us], [Uh], init=dict(mu=mu, lv=lv, tau2=tau2, om2=o), fixed=True, iters=300, tol=1e-7); K = 60000; Lho = np.linalg.cholesky(o*Rh+1e-10*I); w = np.empty(K)
+    for name, o in (("om2 .05", .05), ("om2 .2", .2), ("om2 .6", .6), ("om2 2", 2.)):
+        r = fit(n, N, [np.arange(C)], [Us], [Uh], init=dict(mu=mu, lv=lv, tau2=tau2, om2=o), fixed=True, iters=300, tol=1e-7); K = 25000; Lho = np.linalg.cholesky(o*Rh+1e-10*I); w = np.empty(K)
         fsd, fhd = r["fs"], r["fh"]; Cs = np.linalg.inv(np.linalg.inv(tau2*Rs+1e-9*I)+np.diag(fsd.lam))*1.3; Ch = np.linalg.inv(np.linalg.inv(o*Rh+1e-9*I)+np.diag(fhd.lam))*1.3; As, Ah = np.linalg.cholesky(Cs), np.linalg.cholesky(Ch+1e-12*I); Ps, Ph = np.linalg.cholesky(tau2*Rs+1e-9*I), np.linalg.cholesky(o*Rh+1e-9*I)
         from scipy.linalg import solve_triangular as st
         zs, zh = rng.normal(size=(C, K)), rng.normal(size=(C, K)); s = fsd.m[:, None]+As@zs; h = fhd.m[:, None]+Ah@zh
         lp = lambda L, x: -.5*(st(L, x, lower=True)**2).sum(0)-np.log(np.diag(L)).sum()
         lw = lp(Ps, s)+lp(Ph, h)+.5*(zs**2).sum(0)+np.log(np.diag(As)).sum()+.5*(zh**2).sum(0)+np.log(np.diag(Ah)).sum(); ll = np.array([sum(_cell(n[c], N[c]*math.exp(mu+s[c, k]), math.exp(lv+h[c, k]), lg[c], _t, _lw)[0] for c in range(C)) for k in range(K)]); a = lw+ll; m = a.max(); W = np.exp(a-m)
-        print(f"seed {seed} v {name:8s} exact log-evidence {m+math.log(W.mean()):.3f} +- {W.std()/W.mean()/math.sqrt(K):.3f}  ours {r['elbo']:.3f}")
+        print(f"seed {seed} v {name:8s} exact log-evidence {m+math.log(W.mean()):.3f} +- {W.std()/W.mean()/math.sqrt(K):.3f}  ours {r['elbo']:.3f}  new {core.evidence(n, N, r):.3f}")

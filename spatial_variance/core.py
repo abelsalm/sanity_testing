@@ -71,6 +71,16 @@ def variance_terms(n, lN, lg, mu, mc, Sc, lv, mh, Sh, t, lw, zq, wq):
     return out
 
 @njit(cache=True)
+def cavity_evidence(n, lN, lg, mu, mc, Sc, lv, mh, Sh, t, lw, zq, wq):
+    """Sum over cells of log p(n_c | neighbours): both the mean (mc, Sc) and the log-variance (mh, Sh) are predicted without the cell itself."""
+    o = 0.0
+    for c in range(len(n)):
+        lam = math.exp(lN[c] + mu + mc[c]); p = np.zeros(len(zq))
+        for j in range(len(zq)): p[j] = math.log(wq[j]) + _cell(n[c], lam, math.exp(min(max(lv + mh[c] + math.sqrt(Sh[c]) * zq[j], -9.0), 5.0)) + Sc[c], lg[c], t, lw)[0]
+        m = p.max(); o += m + math.log(np.exp(p - m).sum())
+    return o
+
+@njit(cache=True)
 def log_predictive(n, lN, lg, eta, Se, lv, Sh, t, lw, zq, wq):
     """log p(n) for a cell with log mean eta +- sqrt(Se) and log variance lv +- sqrt(Sh), everything integrated."""
     C = len(n); out = np.empty(C); a = np.empty(len(zq)**2)
@@ -159,6 +169,12 @@ def fit(n, N, blocks=None, Rs=None, Rh=None, init=None, iters=60, tol=1e-3, tau2
         elif not fixed:
             H = -T[:, 4].sum(); G = T[:, 3].sum(); lv = float(np.clip(lv + np.clip(G / H if H > 1e-6 else np.sign(G) * .5, -1, 1), -9, 4))
     return dict(mu=mu, lv=lv, tau2=fs.size if fs else 0.0, om2=fh.size if fh else 0.0, elbo=elbo, fs=fs, fh=fh, it=it, conv=conv, T=T, trace=trace)
+
+_z9, _w9 = np.polynomial.hermite_e.hermegauss(9); _w9 = _w9 / _w9.sum()
+def evidence(n, N, r):
+    """Expectation-propagation evidence of a fitted model with both fields: same formula for the mean and for the variance (no lower bound left)."""
+    n = n.astype(float); lg = np.array([math.lgamma(a + 1) for a in n]); z = np.zeros(len(n)); fs, fh = r["fs"], r["fh"]
+    return cavity_evidence(n, np.log(N), lg, r["mu"], *(fs.without_self() if fs else (z, z)), r["lv"], *fh.without_self(), _t, _lw, _z9, _w9) + (fs.joint_correction() if fs else 0) + fh.joint_correction()
 
 def posterior_x(r):
     """Posterior mean of the LTQ x_c = mu + s_c + e_c, and of e_c."""

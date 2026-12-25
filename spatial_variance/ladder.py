@@ -37,17 +37,17 @@ def ladder(n, N, geo, models=("M1", "M2", "M3")):
     if "M3" in models: out["M3"] = average_variance_field(n, N, geo, out["M2"])
     return out
 
-OM = [.05, .2, .6, 2.]; LHG = [200., 400., 800., 1600.]      # sizes and ranges of the variance field that are averaged over
+OM = [.05, .12, .3, .75, 2.]; LHG = [200., 400., 800., 1600.]      # sizes and ranges of the variance field that are averaged over
 def average_variance_field(n, N, geo, a):
     """Sanity averages over a grid of variances instead of choosing one. Same idea here for the size om2 and the range L_h of the variance field:
     every grid point is fitted and weighted by its evidence exp(ELBO), with equal prior weights; the prior probability of 'no variation' (M2) is 1/2.
     bf = evidence of 'v varies' / evidence of 'v constant'. Maps are averaged over all points, 'constant' included, so weak data give wide error bars."""
     ref = fit(n, N, geo.blocks, geo.R(0, a["Ls"]), geo.R(1, LHG[-1]), init=dict(mu=a["mu"], lv=a["lv"], tau2=a["tau2"], om2=1e-6, fs=a["fs"], fh=None), iters=60, tol=2e-2, hold_om2=True)      # constant variance, scored the same way
-    ref["Ls"], ref["Lh"] = a["Ls"], LHG[-1]; fits = [(0.0, np.nan, ref)]; best = ref["elbo"]
+    ref["elbo"] = evidence(n, N, ref); ref["Ls"], ref["Lh"] = a["Ls"], LHG[-1]; fits = [(0.0, np.nan, ref)]; best = ref["elbo"]
     for L in LHG:
         w = a; prev = -np.inf
         for o in OM:
-            i = dict(mu=w["mu"], lv=w["lv"], tau2=w["tau2"], om2=o, fs=w["fs"], fh=w["fh"]); r = fit(n, N, geo.blocks, geo.R(0, a["Ls"]), geo.R(1, L), init=i, iters=60, tol=2e-2, hold_om2=True); r["Ls"], r["Lh"] = a["Ls"], L; fits.append((o, L, r)); w = r
+            i = dict(mu=w["mu"], lv=w["lv"], tau2=w["tau2"], om2=o, fs=w["fs"], fh=w["fh"]); r = fit(n, N, geo.blocks, geo.R(0, a["Ls"]), geo.R(1, L), init=i, iters=60, tol=2e-2, hold_om2=True); r["elbo"] = evidence(n, N, r); r["Ls"], r["Lh"] = a["Ls"], L; fits.append((o, L, r)); w = r
             if r["elbo"] < prev and r["elbo"] < best - 8: break        # larger sizes are only worse
             prev = r["elbo"]; best = max(best, prev)
     E = np.array([f[2]["elbo"] for f in fits]); K = len(OM) * len(LHG); lp = E + np.log(np.r_[.5, np.full(len(E) - 1, .5 / K)]); w = np.exp(lp - lp.max()); w /= w.sum()
