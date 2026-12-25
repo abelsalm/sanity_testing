@@ -82,7 +82,8 @@ def fit(n, N, blocks, Us, L, tau2=None, init=None, iters=60, tol=.02, inner=6):
         if it > 5 and abs(ev - last) < tol: conv = True; break
         last = ev; k = np.maximum(1 + Sb * o[:, 2], .05); lam = np.maximum(-o[:, 2] / k, (-neg / np.maximum(Sb, 1e-6)) if neg and it > 3 else 1e-8); b = o[:, 1] + lam * (m + Sb * o[:, 1]); rho = 1. if it < 4 else .6      # EP site: gives the map the mean m + Sb g and variance Sb + Sb^2 h it has once the cell is seen
         F.lam = (1 - rho) * F.lam + rho * lam; F.b = (1 - rho) * F.b + rho * b; keep = F.m.copy(); g = F.solve(True)
-        if neg and F.S.max() > 1.5 * F.size: neg = 0; F.m = keep; F.b += g * F.lam; cut(F); g = F.solve(True)
+        if neg and not F.without_self()[1].max() < 1.5 * F.size:      # what the neighbours predict cannot be (much) vaguer than the prior
+            neg = 0; F.m = keep; F.b += g * F.lam; cut(F); g = F.solve(True)
         L = (L[0], L[1] + np.clip(g, -1, 1), L[2])
         if it: F.size = float(np.clip(F.size * np.clip((F.quad + 1e-9) / max(F.df, 1e-9), .2, 5), 1e-6, 20))
     return dict(F=F, law=L, ev=float(ev), tau2=F.size, it=it, conv=conv, K=len(L[0]), cut=neg != NEG)
