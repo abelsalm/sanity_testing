@@ -12,6 +12,9 @@ def prior_gene(rng, W):
         if r.max() < 5000 and r.sum() > 30: n = rng.poisson(r); break
     return n, x, s, int((w > .02).sum()), dict(mean_count=n.mean(), tau2=tau**2, L=math.exp(l0), v=float(w @ sd**2), om=om), lt, c0
 def one(z):
+    try: return one_(z)
+    except Exception as e: print('FAILED', z, repr(e), flush=True); return []
+def one_(z):
     sc, t, r, seed = z; W = T[t]; geo, N = W["geo"], W["N"]; t0 = time.time(); out = []; kw = {}
     if sc == "PR": n, x, s, K, q, lt, c0 = prior_gene(np.random.default_rng([seed, 99, TY.index(t), r]), W); kw["c0"] = c0
     else: n, x, s, K, q, lt = make(sc, np.random.default_rng([seed, Q.SC.index(sc), TY.index(t), r]), W)

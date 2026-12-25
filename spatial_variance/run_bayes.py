@@ -4,6 +4,9 @@ import sys, os, time, math, numpy as np, pandas as pd
 from multiprocessing import Pool
 from run_mix import patches; import bayes as B
 def one(z):
+    try: return one_(z)
+    except Exception as e: print('FAILED', z, repr(e), flush=True); return dict(type=z[0], gene=genes[z[1]], model='FB', failed=repr(e), seconds=0.), None, None
+def one_(z):
     t, g = z; W = T[t]; i, j = W["i"], W["j"]; n = SRC[i, g].astype(int); N = NS[i]; t0 = time.time(); kw = {}
     if task in ("cells", "patch"): kw["new"] = (C[j, g].astype(int), NT[j])
     elif task == "half": kw["half"] = (C[i, g].astype(int) - n, NT[i] - N)

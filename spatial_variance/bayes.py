@@ -71,7 +71,12 @@ class Chain:
         s.g, s.rng = tis, np.random.default_rng(seed); s.d = (n.astype(float), np.log(N), LG[n.astype(int)]); s.ds = [tuple(x[i] for x in s.d) for i in tis.idx]; s.c0 = math.log(max(n.sum(), .5) / N.sum()) if c0 is None else c0; mu, lv = moments(n, N); C = len(n)
         s.phi = np.array([math.log(.5), tis.l_mean, math.log(.3), 0.]); s.ru = 1; s.xi = [np.zeros(u.shape[1]) for u in tis.C[1]]      # phi = log tau, l0, log om, (common shift)
         v = math.exp(lv) * .7; s.q = np.r_[np.log([.55, .25, .15, .05][:KT]) , mu + math.sqrt(v) * np.array([.2, -.8, -2., 1.2][:KT]), .5 * np.log(v * np.array([.6, .6, 1., .5][:KT]))]      # law: log gamma weights, centres, log sd
-        s.E = [dict(lam=np.full(len(i), 1e-8), b=np.zeros(len(i))) for i in tis.idx]; s.U = [lowrank(D, l) for D, l in zip(tis.D2, s.ranges())]; s.E = s.run(); s.lp = s.total(s.E); s.cov = np.diag([.15, .1, .3, .003]); s.hist = []; s.acc = dict(law=[], phi=[], comp=[], ru=[], ess=[], hmc=[]); s.leap = 5; s.eps = .35; s.sc = 1.; s.mass = None
+        s.E = [dict(lam=np.full(len(i), 1e-8), b=np.zeros(len(i))) for i in tis.idx]; s.U = [lowrank(D, l) for D, l in zip(tis.D2, s.ranges())]; s.E = s.run(); s.lp = s.total(s.E); z = list(s.E)
+        for t0, w0 in ((.5, 1.), (.1, .5), (.1, 1.5), (.02, 1.5), (.02, 2.)):      # a start where the calculation works
+            if np.isfinite(s.lp): break
+            s.phi[0] = math.log(t0); s.q[2 * KT:] = math.log(w0); s.E = [dict(lam=np.full(len(i), 1e-8), b=np.zeros(len(i))) for i in tis.idx]; s.E = s.run(); s.lp = s.total(s.E)
+        if not np.isfinite(s.lp): raise FloatingPointError("no valid starting point")
+        s.cov = np.diag([.15, .1, .3, .003]); s.hist = []; s.acc = dict(law=[], phi=[], comp=[], ru=[], ess=[], hmc=[]); s.leap = 5; s.eps = .35; s.sc = 1.; s.mass = None
     def law(s, q=None): q = s.q if q is None else q; w = np.exp(q[:KT] - q[:KT].max()); w = np.maximum(w / w.sum(), 1e-9); return w / w.sum(), q[KT:2 * KT].copy(), np.exp(2 * np.clip(q[2 * KT:], -6, 2))
     def ranges(s, phi=None, ru=None, xi=None, only=None): phi = s.phi if phi is None else phi; ru = s.ru if ru is None else ru; xi = s.xi if xi is None else xi; I = range(len(s.g.idx)) if only is None else only; return [np.clip(phi[1] + math.exp(phi[2]) * (s.g.C[ru][i] @ xi[i]), LLO, LHI) for i in I]
     def run(s, U=None, phi=None, law=None, E=None, **k): U = s.U if U is None else U; z = math.exp(2 * (s.phi if phi is None else phi)[0]); law = s.law() if law is None else law; E = s.E if E is None else E; return [ep(d, u, r, z, law, e["lam"], e["b"], **k) for d, (u, r), e in zip(s.ds, U, E)]
@@ -86,7 +91,7 @@ class Chain:
     def field(s, k, E=None): o = np.empty(s.g.n); [o.__setitem__(i, e[k]) for i, e in zip(s.g.idx, E or s.E)]; return o
     def step_law(s):
         R = s.run(law=s.ref) if s.ref is not None else s.E
-        if not np.isfinite(s.total(R)): return
+        if not np.isfinite(s.total(R)): R = s.E      # rare: the reference law is impossible here
         s.rm, s.rS = s.field("mc", R), s.field("Sc", R); q = s.q.copy(); k = s.rng.integers(KT)      # a Gaussian without cells: new place and width from the prior
         w = s.law(q)[0]; f0, g0 = s.cheap(q)
         if w[k] < .02: t = q.copy(); t[KT + k] = s.c0 + 3 * s.rng.normal(); t[2 * KT + k] = math.log(s.rng.exponential() + 1e-3); f1, g1 = s.cheap(t); pr = lambda y: -.5 * (y[KT + k] - s.c0)**2 / 9 + y[2 * KT + k] - math.exp(y[2 * KT + k]); (q, f0, g0) = (t, f1, g1) if math.log(s.rng.random()) < f1 - f0 - pr(t) + pr(q) else (q, f0, g0)
@@ -139,14 +144,14 @@ class Chain:
         for x, u in zip(s.xi, s.g.C[t]): k = u.shape[1]; xi.append(x[:k].copy() if k <= len(x) else np.r_[x, s.rng.normal(size=k - len(x))])
         U = [lowrank(D, l) for D, l in zip(s.g.D2, s.ranges(ru=t, xi=xi))]; E = s.run(U); T = s.total(E); ok = math.log(s.rng.random()) < T - s.lp; s.acc["ru"].append(ok)
         if ok: s.ru, s.xi, s.U, s.E, s.lp = t, xi, U, E, T
-    def sweep(s): s.step_law(); [s.step_phi() for _ in range(5)]; s.step_g(); s.rng.random() < .3 and s.step_ru()
+    def sweep(s): s.step_law(); [s.step_phi() for _ in range(8)]; s.step_g(); s.rng.random() < .3 and s.step_ru()
     def warm(s, n=60):
         """Finds the likely region and learns the size of the moves; these sweeps are thrown away."""
         s.ref = None; s.set_mass()
         for t in range(n):
             s.sweep()
             if t in (5, 15, 30, 45): s.set_mass()
-            if t >= 10 and t % 5 == 0: H = np.array(s.hist[len(s.hist) // 2:]); s.cov = np.cov(H.T) + np.diag([1e-3, 1e-3, 1e-3, 1e-6]); s.sc = float(np.clip(s.sc * math.exp(np.mean(s.acc["phi"][-20:]) - .3), .3, 2.)); s.eps = float(np.clip(s.eps * math.exp(np.mean(s.acc["hmc"][-10:]) - .75), .03, .8)); s.leap = int(np.clip(s.leap + np.sign(np.mean(s.acc["law"][-10:]) - .35), 2, 8))
+            if t >= 10 and t % 5 == 0: H = np.array(s.hist[len(s.hist) // 2:]); s.cov = np.cov(H.T) + np.diag([1e-3, 1e-3, 1e-3, 1e-6]); s.sc = float(np.clip(s.sc * math.exp(np.mean(s.acc["phi"][-20:]) - .3), .3, 2.)); s.eps = float(np.clip(s.eps * math.exp(np.mean(s.acc["hmc"][-10:]) - .75), .03, .8)); s.leap = int(np.clip(s.leap + np.sign(np.mean(s.acc["law"][-10:] or [.35]) - .35), 2, 8))
         s.ref = s.law(); s.set_mass(); [v.clear() for v in s.acc.values()]
     def new(s):
         """Map at the hidden cells for the current draw: mean and variance."""
