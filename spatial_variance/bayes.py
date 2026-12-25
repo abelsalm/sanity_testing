@@ -186,7 +186,8 @@ class Chain:
             y = s.E[i]["ev"] + math.log(s.rng.random()); nu = s.rng.normal(size=len(s.xi[i])); th = s.rng.uniform(0, 2 * math.pi); lo, hi = th - 2 * math.pi, th
             while True:
                 x = s.xi[i] * math.cos(th) + nu * math.sin(th); l = np.clip(s.phi[1] + math.exp(s.phi[2]) * (s.g.C[s.ru][i] @ x), LLO, LHI); U = lowrank(s.g.D2[i], l); e = ep(s.ds[i], *U, z, law, s.E[i]["lam"], s.E[i]["b"]); cnt += 1
-                if e["ev"] > y or hi - lo < 1e-3: s.xi[i], s.U[i], s.E[i] = x, U, e; break
+                if e["ev"] > y: s.xi[i], s.U[i], s.E[i] = x, U, e; break
+                if hi - lo < 1e-3: break      # back at the current state: stay
                 lo, hi = (th, hi) if th < 0 else (lo, th); th = s.rng.uniform(lo, hi)
         s.lp = s.total(s.E); s.acc["ess"].append(cnt / len(s.g.idx))
     def step_ru(s):
