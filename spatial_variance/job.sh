@@ -4,7 +4,7 @@
 #SBATCH --cpus-per-task=120
 #SBATCH --mem=200G
 #SBATCH --time=02:00:00
-#SBATCH --output=/data-master/runs/2026-12-25-local-smoothness/logs/%x_%j.out
+#SBATCH --output=/data-master/runs/2026-12-25-full-bayes/logs/%x_%j.out
 # usage: job.sh <script.py> args...   (single-threaded algebra, one process per CPU)
 set -euo pipefail
 export NUMBA_CACHE_DIR=/data-master/runs/2026-12-24-spatial-variance/.numba OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONUNBUFFERED=1

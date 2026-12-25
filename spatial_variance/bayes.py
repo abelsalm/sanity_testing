@@ -67,8 +67,8 @@ def ep_(d, U, res, z, law, lam, b, iters=25, tol=.01):
     return dict(ev=float(ev), lam=lam, b=b, m=m, S=Sb + r, mc=mc, Sc=Sc + r, A=A, it=it)
 
 class Chain:
-    def __init__(s, n, N, tis, seed=0, start=None):
-        s.g, s.rng = tis, np.random.default_rng(seed); s.d = (n.astype(float), np.log(N), LG[n.astype(int)]); s.ds = [tuple(x[i] for x in s.d) for i in tis.idx]; s.c0 = math.log(max(n.sum(), .5) / N.sum()); mu, lv = moments(n, N); C = len(n)
+    def __init__(s, n, N, tis, seed=0, c0=None):
+        s.g, s.rng = tis, np.random.default_rng(seed); s.d = (n.astype(float), np.log(N), LG[n.astype(int)]); s.ds = [tuple(x[i] for x in s.d) for i in tis.idx]; s.c0 = math.log(max(n.sum(), .5) / N.sum()) if c0 is None else c0; mu, lv = moments(n, N); C = len(n)
         s.phi = np.array([math.log(.5), tis.l_mean, math.log(.3), 0.]); s.ru = 1; s.xi = [np.zeros(u.shape[1]) for u in tis.C[1]]      # phi = log tau, l0, log om, (common shift)
         v = math.exp(lv) * .7; s.q = np.r_[np.log([.55, .25, .15, .05][:KT]) , mu + math.sqrt(v) * np.array([.2, -.8, -2., 1.2][:KT]), .5 * np.log(v * np.array([.6, .6, 1., .5][:KT]))]      # law: log gamma weights, centres, log sd
         s.E = [dict(lam=np.full(len(i), 1e-8), b=np.zeros(len(i))) for i in tis.idx]; s.U = [lowrank(D, l) for D, l in zip(tis.D2, s.ranges())]; s.E = s.run(); s.lp = s.total(s.E); s.cov = np.diag([.15, .1, .3, .003]); s.hist = []; s.acc = dict(law=[], phi=[], comp=[], ru=[], ess=[], hmc=[]); s.leap = 5; s.eps = .35; s.sc = 1.; s.mass = None
@@ -156,9 +156,9 @@ class Chain:
             W = g.W[s.ru][i]; ln = np.clip(s.phi[1] + om * (W @ s.xi[i] + np.sqrt(np.maximum(1 - (W * W).sum(1), 0)) * s.rng.normal(size=len(j))), LLO, LHI); K = z * gibbs(g.D2n[i], ln, L[i]); e = s.E[i]; m[j] = K @ (e["b"] - e["lam"] * e["m"]); Q = (K * e["lam"]) @ e["A"]; S[j] = np.maximum(z - (K * K * e["lam"]).sum(1) + z * (Q * Q).sum(1), 1e-9)
         return m, S
 
-def sample(n, N, tis, seed=0, warm=60, draws=200, thin=4, new=None, truth=None, true_s=None, half=None, keep=0):
+def sample(n, N, tis, seed=0, warm=60, draws=200, thin=4, new=None, truth=None, true_s=None, half=None, keep=0, c0=None):
     """Runs the chain and accumulates everything over the draws. Outputs per cell: x (log expression) mean and variance, split into 'cell' (what one draw does not know) and 'model' (disagreement between draws); same for the map."""
-    s = Chain(n, N, tis, seed); s.warm(warm); C = len(n); M = 0; a = {k: np.zeros(C) for k in ("x", "x2", "vx", "rate", "s", "s2", "vs", "lr", "u", "us", "low")}; L = []; T = []; ex = []
+    s = Chain(n, N, tis, seed, c0); s.warm(warm); C = len(n); M = 0; a = {k: np.zeros(C) for k in ("x", "x2", "vx", "rate", "s", "s2", "vs", "lr", "u", "us", "low")}; L = []; T = []; ex = []
     for t in range(draws):
         s.sweep(); T.append(np.r_[s.phi[:3], s.lp, s.ru, *s.law()])
         if t % thin: continue
