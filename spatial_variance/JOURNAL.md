@@ -23,3 +23,6 @@
 | 25 Dec | Sizes om2 in {.05,.12,.3,.75,2}: finer, same broad span. NOT narrowed to the simulator's values | narrowing would flatter the simulations without meaning on real data |
 | 25 Dec | Atlas, 200 pairs complete: plain 3D minus 2D -1175 [-1788,-679]; 3D + slice part minus 2D +963 [802,1140], better in 171/200 | P5 refuted for plain 3D |
 | 25 Dec | Carcinoma, our model on 40 + 40 genes: 10% of genes called by NoVaTeST twice, 57% of expressed genes it did not call | NOT a fair comparison yet: the first group has a median of 0.01 molecule per spot, the second 0.18. To redo with matched expression |
+| 25 Dec | Development simulation seed 5 (new evidence, new grid) | S3 3%, S5a 0%, S5f 0%, S2b 1% false alarms; S5c 11% and S5d 11% remain, nearly all above 3 molecules per cell; coverage of log v 82% (S1) and 87% (S4) |
+| 25 Dec | Idea dropped: warning when the variance map follows the mean map | no S5c/S5d false alarm has a correlation above 0.5, but 38% of true S4 detections do |
+| 25 Dec | Testing instead a goodness-of-fit warning (fitcheck.py): position of each count in the distribution predicted from the neighbours | on/off genes should break the bell-shaped assumption. Warning only; decision rule unchanged |
