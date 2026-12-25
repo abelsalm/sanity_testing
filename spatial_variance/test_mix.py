@@ -1,6 +1,6 @@
 """Checks of mixlaw.py: slopes against finite differences; EP against brute force; K = 1 against the previous M2 code; timing."""
 import time, numpy as np, math, pandas as pd, sys
-from mixlaw import *; from ladder import Geometry, ladder; import ladder as LD
+from mixlaw import *; from core import _t, _lw; from ladder import Geometry, ladder; import ladder as LD
 rng = np.random.default_rng(1); C = 400; N = rng.lognormal(6, .4, C); m = rng.normal(0, .5, C); S = rng.uniform(.01, .3, C); L = (np.r_[.6, .3, .1], np.r_[-4., -5.5, -3.], np.r_[.1, .3, .05]); n = rng.poisson(N * np.exp(rng.normal(-4.5, 1, C))).astype(float); d = (n, np.log(N), LG[n.astype(int)])
 o, G = terms(*d, m, S, *L, _t, _lw); f = lambda p: logz(d, m, S, unpack(p)).sum(); p = pack(L); num = np.array([(f(p + e) - f(p - e)) / 2e-5 for e in np.eye(9) * 1e-5]); print("law slopes: worst relative error", np.max(np.abs(num - G) / (1 + np.abs(G))))
 q = [logz(d, m + e, S, L) for e in (-1e-3, 0, 1e-3)]; print("map slope / curvature error", np.abs((q[2] - q[0]) / 2e-3 - o[:, 1]).max(), np.abs((q[2] - 2 * q[1] + q[0]) / 1e-6 - o[:, 2]).max())
