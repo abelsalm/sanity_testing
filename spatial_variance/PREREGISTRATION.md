@@ -13,7 +13,7 @@ Reported without a pass mark, because they are situations where we expect to be 
 - "v varies" is declared when log Bayes factor > 1 (prior probability 1/2 for constant v). Chosen on simulation seed 1.
 - A ladder step is kept if its total hidden-cell score beats the previous step with a 95% interval above 0 (bootstrap over slices).
 - Gene x type pairs with fewer than 20 molecules are skipped by every method.
-- Warning "law does not fit" when ks > 0.03 (fitcheck.py), chosen on simulation seed 5. It is shown next to the result and does NOT change the decision or the main scores; false positives are always reported without removing flagged genes, and separately with them removed.
+- Warning "law does not fit" when ks > 0.03 AND its p-value < 0.01 (fitcheck.py; the p-value avoids chance warnings in small cell groups), chosen on simulation seed 5. It is shown next to the result and does NOT change the decision or the main scores; false positives are always reported without removing flagged genes, and separately with them removed.
 - Prediction P6 for the final simulations (seed 100): the warning catches more than half of the S5c false alarms and fewer than 5% of the detections in S1 and S4.
 
 ## Predictions, written before looking at mouse 2 maps or atlas fits
