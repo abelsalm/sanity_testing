@@ -16,24 +16,29 @@ from core import basis, corr, Field
 from mixlaw import *
 OMS = [.35, .7, 1.4]; RUS = [500., 1500.]; LMIN, LMAX = math.log(LS[0]), math.log(LS[-1]); S3 = math.sqrt(3)
 
-def average(n, N, geo, r, stop=6., step=2.):
-    """r = fit at the best range. Returns [(weight, fit)] over ranges x sizes. Grid points whose evidence is `stop` below the best get no weight worth computing."""
-    out = {}; best = r["ev"]; j0 = LS.index(r["L"])
-    def line(j, w):
-        nonlocal best
-        U = geo.R(0, LS[j]); c = w if j == j0 else fit(n, N, geo.blocks, U, w["law"], w["tau2"], w["F"]); c["L"] = LS[j]; out[j, 0] = c; best = max(best, c["ev"])
-        for sg in (1, -1):
-            p = c; k = sg
-            while abs(k) <= 5 and 1e-4 < c["tau2"] * step**k < 20:
-                q = fit(n, N, geo.blocks, U, p["law"], c["tau2"] * step**k, p["F"], hold=True); q["L"] = LS[j]; out[j, k] = q; best = max(best, q["ev"])
-                if q["ev"] < best - stop: break
-                p = q; k += sg
-        return c
-    c0 = line(j0, r)
+TMIN, TMAX = .0025, 10.
+def lprior(t2): return .5 * math.log(t2)      # every amplitude tau (sd of the map) equally likely beforehand (Gelman 2006); on a grid in log tau2 this means weight proportional to tau
+def sizes(n, N, geo, U, f, stop=6., step=2.):
+    """Same range, several map sizes tau2: the best one times 2^k, between TMIN and TMAX. A gene with few counts cannot exclude small or large sizes: the average must say so."""
+    t0 = min(max(f["tau2"], TMIN), TMAX); c = fit(n, N, geo.blocks, U, f["law"], t0, f["F"], hold=True); out = {0: c}; best = c["ev"] + lprior(t0)
     for sg in (1, -1):
-        w, j = c0, j0 + sg
-        while 0 <= j < len(LS): w = line(j, w); j += sg
-    return weigh(list(out.values()), [f["ev"] for f in out.values()])
+        p, k = c, sg
+        while TMIN * .99 <= t0 * step**k <= TMAX:
+            t = t0 * step**k; q = fit(n, N, geo.blocks, U, p["law"], t, p["F"], hold=True); out[k] = q; l = q["ev"] + lprior(t); best = max(best, l)
+            if l < best - stop: break
+            p = q; k += sg
+    for q in out.values(): q.update({z: f[z] for z in ("L", "field", "om", "Ru") if z in f}); q["lp"] = q["ev"] + lprior(q["tau2"])
+    return list(out.values())
+def average(n, N, geo, r):
+    """r = fit at the best range. Returns [(weight, fit)] over ranges x sizes."""
+    out = []; j0 = LS.index(r["L"]); best = -np.inf
+    for sg in (1, -1):
+        w, j = r, j0 if sg == 1 else j0 - 1
+        while 0 <= j < len(LS):
+            c = w if j == j0 else fit(n, N, geo.blocks, geo.R(0, LS[j]), w["law"], max(w["tau2"], TMIN), w["F"]); c["L"] = LS[j]; q = sizes(n, N, geo, geo.R(0, LS[j]), c); out += q; m = max(f["lp"] for f in q); best = max(best, m)
+            if m < best - 8: break
+            w = c; j += sg
+    return weigh(out, [f["lp"] for f in out])
 def weigh(fits, ev, floor=1e-3):
     w = np.exp(np.array(ev) - logsumexp(ev)); k = w > floor; w = w[k] / w[k].sum(); return [(float(a), f) for a, f in zip(w, [f for f, q in zip(fits, k) if q])]
 
@@ -85,8 +90,11 @@ def local(n, N, geo, r, om, Ru, start=None, steps=12):
         c = fit(n, N, geo.blocks, s.build(), c["law"], c["tau2"], c["F"], iters=25)
     ev, c, s.l0, s.coef, s.k = best; _, pen = s.step(c["F"], apply=False); c = dict(c); c.update(L=math.exp(s.l0), field=s, om=om, Ru=Ru, lap=ev - pen, steps=t); return c
 def vary(n, N, geo, r):
-    """Evidence of 'L varies' against 'L constant' and the fits for every (om, Ru). Returns log Bayes factor and [(weight, fit)] given that L varies."""
-    c0 = local(n, N, geo, r, 0., 0.); fits = [local(n, N, geo, c0, om, Ru) for Ru in RUS for om in OMS]; e = [f["lap"] for f in fits]; return float(logsumexp(e) - math.log(len(e)) - c0["lap"]), weigh(fits, e), c0
+    """Evidence of 'L varies' against 'L constant', both averaged over the map size, and the fits for every (om, Ru). Returns log Bayes factor and [(weight, fit)] given that L varies."""
+    c0 = local(n, N, geo, r, 0., 0.); fits = [local(n, N, geo, c0, om, Ru) for Ru in RUS for om in OMS]; top = max(f["lap"] for f in fits); out, lp = [], []; full_ = lambda f: [(q, q["lp"] + f["lap"] - f["ev"]) for q in sizes(n, N, geo, f["F"].Us, f)]
+    for f in fits:
+        if f["lap"] > top - 5: z = full_(f); out += [q for q, _ in z]; lp += [l for _, l in z]
+    return float(logsumexp(lp) - math.log(len(fits)) - logsumexp([l for _, l in full_(c0)])), weigh(out, lp), c0
 def combine(avg, var, lbf): p = 1 / (1 + math.exp(-min(max(lbf, -500), 500))); return [(w * (1 - p), f) for w, f in avg if w * (1 - p) > 1e-4] + [(w * p, f) for w, f in var if w * p > 1e-4]
 
 def map_of(mix, geo=None):
