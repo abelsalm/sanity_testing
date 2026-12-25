@@ -1,3 +1,22 @@
+# CURRENT PHASE (2026-12-25, agreed with the user): smooth true expression + 1 to 4 Gaussians per gene, v constant in space
+The "v varies" call and everything about it (sections below) is put aside. Score 4 (false positives) is dropped with the user's agreement because it only judged that call.
+
+Model, one gene in one cell type: n_c ~ Poisson(N_c exp(s(r_c) + e_c)), s = smooth map (Matern 3/2), e_c ~ sum_k w_k Normal(a_k, v_k), K = 1..4.
+
+## Scores
+1. Hidden cells (10%, same cells as before) and hidden molecules (half): sum of log p. Main scores, unchanged.
+2. Simulations: error (RMSE) to the true log expression x and to the true map s.
+3. Coverage of 90% intervals for x (and for s). Target 85-95%.
+Extra, not a main score: hidden patches (whole discs of tissue hidden).
+
+## Rules written before any result of the joint fit
+- K is chosen inside the fitting cells only, by 5-fold prediction: a cell is predicted from the map without itself and a law fitted without its fold. Smallest K within one standard error of the best. Hidden cells never take part in the choice.
+- "K chosen per gene" is kept only if (a) it beats K = 1 on hidden cells AND on hidden molecules, 95% interval above 0 (bootstrap over slices), and (b) coverage of x in simulations is in 85-95% or at most 1 point further from 90% than with K = 1.
+- Control: K Gaussians WITHOUT the map must be compared too (do several Gaussians only imitate space?).
+- Simulations: development seed 11, final seed 200. Mouse 2 stays closed until the method is frozen and the user agrees.
+- The number of Gaussians is a description of a shape, not a number of biological states.
+
+# PREVIOUS PHASE (put aside)
 # Fixed before opening mouse 2, the final simulations and the atlas (2026-12-25)
 Development used: mouse 1 (all), simulations with seeds 1 to 5 (final simulations: seed 100). Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.
 
