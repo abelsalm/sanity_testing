@@ -12,6 +12,7 @@ import math, numpy as np
 from numba import njit
 from scipy.optimize import minimize
 from core import _cell, _t, _lw, Field, moments
+NEG = .8      # how far a cell may widen the map (0 = never, the first version)
 LS = [100., 200., 400., 800., 1600.]; KMAX = 4
 LG = np.array([math.lgamma(k + 1) for k in range(40000)])
 
@@ -76,7 +77,7 @@ def fit(n, N, blocks, Us, L, tau2=None, init=None, iters=60, tol=.02, inner=6):
         m, S = F.without_self(); Sb = np.maximum(S - F.res, 1e-12)
         L, _ = fit_law(d, m, S, L, inner); o, _ = terms(*d, m, S, *L, _t, _lw); ev = o[:, 0].sum() + (F.joint_correction() if it or init is not None else -np.inf)
         if it > 2 and abs(ev - last) < tol: conv = True; break
-        last = ev; k = 1 + Sb * o[:, 2]; k = np.maximum(k, .05); lam = np.maximum(-o[:, 2] / k, 1e-8); b = o[:, 1] + lam * (m + Sb * o[:, 1]); rho = 1. if it < 4 else .7       # EP site: matches mean m + Sb g and variance Sb + Sb^2 h of the map given the cell
+        last = ev; k = 1 + Sb * o[:, 2]; k = np.maximum(k, .05); lam = np.maximum(-o[:, 2] / k, (-NEG / np.maximum(Sb, 1e-6)) if NEG else 1e-8); b = o[:, 1] + lam * (m + Sb * o[:, 1]); rho = 1. if it < 4 else .7       # EP site: matches mean m + Sb g and variance Sb + Sb^2 h of the map given the cell
         F.lam = (1 - rho) * F.lam + rho * lam; F.b = (1 - rho) * F.b + rho * b; g = F.solve(True); L = (L[0], L[1] + np.clip(g, -1, 1), L[2])
         if it: F.size = float(np.clip(F.size * np.clip((F.quad + 1e-9) / max(F.df, 1e-9), .2, 5), 1e-6, 20))
     return dict(F=F, law=L, ev=float(ev), tau2=F.size, it=it, conv=conv, K=len(L[0]))

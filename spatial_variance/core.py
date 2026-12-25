@@ -117,7 +117,14 @@ class Field:
         """Posterior for the current sites. Returns the generalised-least-squares correction of the constant this field is added to."""
         num = den = ld = tr = quad = 0.0; M = 0; keep = []; z = s.size
         for i, U in zip(s.blocks, s.Us):
-            l = s.lam[i]; B = dsyrk(z, U * np.sqrt(l)[:, None], trans=1, lower=1); B[np.diag_indices(len(B))] += 1; L, _ = dpotrf(B, lower=1, clean=1, overwrite_a=1); Li, _ = dtrtri(L, lower=1)
+            l = s.lam[i]
+            while True:
+                p = l > 0; B = dsyrk(z, U[p] * np.sqrt(l[p])[:, None], trans=1, lower=1)
+                if not p.all(): B = B - dsyrk(z, U[~p] * np.sqrt(-l[~p])[:, None], trans=1, lower=1)      # a cell hesitating between two Gaussians widens the uncertainty: negative precision
+                B[np.diag_indices(len(B))] += 1; L, bad = dpotrf(B, lower=1, clean=1)
+                if not bad: break
+                l = np.where(p, l, l / 2); l = np.where(l > -1e-9, 1e-8, l) if (l[~p] > -1e-9).all() else l; s.lam[i] = l
+            Li, _ = dtrtri(L, lower=1)
             a = Li @ (U.T @ l); y = Li @ (U.T @ s.b[i]); num += s.b[i].sum() - z * a @ y; den += l.sum() - z * a @ a; ld += 2 * np.log(np.diag(L)).sum(); tr += (Li * Li).sum(); M += len(L); keep.append((i, Li, U, a, y))
         d = num / den if shift else 0.0; s.w = []
         for i, Li, U, a, y in keep:
