@@ -9,7 +9,7 @@ from scipy.special import gammaln, log_ndtr
 from scipy.optimize import minimize_scalar, curve_fit
 import novatest as nv
 from run_mix import patches
-src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); genes = open(f"{src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{src}/input/meta.parquet"); C = np.load(f"{src}/input/counts.npy"); N = C.sum(1).astype(float); XY = meta[["coord_X", "coord_Y"]].to_numpy(); sec = pd.factorize(meta.cell_section, sort=True)[0]; PATCH = len(sys.argv) > 3 and sys.argv[3] == 'patch'; hidden = patches(XY, sec) if PATCH else np.random.default_rng(11).random(len(meta)) < .1; GRID = [100., 200., 400., 800., 1600.]
+src, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); genes = open(f"{src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{src}/input/meta.parquet"); C = np.load(f"{src}/input/counts.npy"); N = np.load(f"{src}/input/N.npy") if os.path.exists(f"{src}/input/N.npy") else C.sum(1).astype(float); XY = meta[["coord_X", "coord_Y"]].to_numpy(); sec = pd.factorize(meta.cell_section, sort=True)[0]; PATCH = len(sys.argv) > 3 and sys.argv[3] == 'patch'; hidden = patches(XY, sec) if PATCH else np.random.default_rng(11).random(len(meta)) < .1; GRID = [100., 200., 400., 800., 1600.]
 def nb(n, mu, r): return gammaln(n + r) - gammaln(r) - gammaln(n + 1) + r * np.log(r / (r + mu)) + n * np.log(np.maximum(mu, 1e-12) / (r + mu))
 def rfit(n, mu): o = minimize_scalar(lambda a: -nb(n, mu, math.exp(a)).sum(), bounds=(-5, 9), method="bounded"); return math.exp(o.x)
 def ldiff(a, b): return b + np.log1p(-np.exp(np.minimum(a - b, -1e-12)))      # log(exp(b) - exp(a)), b > a
