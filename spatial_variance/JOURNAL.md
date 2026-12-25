@@ -26,3 +26,4 @@
 | 25 Dec | Development simulation seed 5 (new evidence, new grid) | S3 3%, S5a 0%, S5f 0%, S2b 1% false alarms; S5c 11% and S5d 11% remain, nearly all above 3 molecules per cell; coverage of log v 82% (S1) and 87% (S4) |
 | 25 Dec | Idea dropped: warning when the variance map follows the mean map | no S5c/S5d false alarm has a correlation above 0.5, but 38% of true S4 detections do |
 | 25 Dec | Testing instead a goodness-of-fit warning (fitcheck.py): position of each count in the distribution predicted from the neighbours | on/off genes should break the bell-shaped assumption. Warning only; decision rule unchanged |
+| 25 Dec | Warning "law does not fit" adopted: ks > 0.03 | seed 5, genes above 1 molecule per cell: flags 11 of 13 S5c false alarms, 0 of 131 true detections (S1, S4, S5b), 0 of 13 S5d (sharp borders stay a known limit). Limit chosen after seeing these data -> to confirm on seed 100 |

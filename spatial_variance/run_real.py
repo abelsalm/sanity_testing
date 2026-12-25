@@ -34,6 +34,7 @@ def one(q):
             bb = Cn[i, j] - A[i, j]; NB = NT[i] - NA[i]; ls = score_molecules(r, n, bb, N, NB); st = stats(r, n, N); o["ntest"] = len(bb); o["err"] = float((((bb - NB * st[:, 2])**2 - bb) / NB).mean())
         else: ls = None
         if ls is not None: o["score"] = ls.sum(); per[m] = np.bincount(d["bj"], ls, minlength=64)
+        if a.task == "all" and m == "M3": from fitcheck import misfit; o["ks"], o["ks_p"] = misfit(n, N, r)      # warning: is the law right for this gene?
         if a.task == "all" and m in ("M2", "M3"):
             st = stats(r, n, N); e, Se, l, Sl = state(r, len(n), True); keepmaps[m] = np.stack([st[:, 0], np.sqrt(st[:, 1]), e - r["mu"], np.sqrt(Se), l, np.sqrt(Sl)]).astype(np.float32)
         rows.append(o)
