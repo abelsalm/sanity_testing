@@ -55,7 +55,7 @@ def gibbs_(D2, l):
         for j in range(i + 1): A = .5 * (e[i] + e[j]); d = 1.7320508075688772 * math.sqrt(D2[i, j] / A); K[i, j] = r[i] * r[j] / A * (1 + d) * math.exp(-d)
     return K
 from scale import gibbs
-KT = 4; TOL = .01; LLO, LHI = math.log(10.), math.log(20000.)
+import os; KT = 4; TOL = float(os.environ.get("TOL", .01)); LLO, LHI = math.log(10.), math.log(20000.)
 
 class Tissue:
     """Positions of the cells of one type, per slice, and what depends only on them."""
