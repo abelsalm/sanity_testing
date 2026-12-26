@@ -1,6 +1,6 @@
 """Is the fast engine right? Small tissue (4 slices of Pvalb), genes drawn from the priors.
  usage: test_fast.py prior <chains>            data switched off: every move together must give the priors back (both modes)
-        test_fast.py pairs <out> <genes>       long walks of the frozen engine, of the fast engine in each mode: same posterior? (difference / its Monte Carlo error should look like a standard normal)
+        test_fast.py pairs <out> <genes> [frozen,frozen2,map,local]       long walks of the frozen engine, of the fast engine in each mode: same posterior? (difference / its Monte Carlo error should look like a standard normal)
         test_fast.py calib <out> <seed> <genes> <rounds of warm-up> <rounds used>    are the settings and the maps inside their bars at the right rate?"""
 import sys, os, time, math, numpy as np, pandas as pd; from multiprocessing import Pool; import bayes as B, fast, fastlib as F, calib_bayes as K
 KT = B.KT
@@ -32,4 +32,4 @@ if __name__ == "__main__":
     with Pool(int(os.environ.get("SLURM_CPUS_PER_TASK", 4))) as p:
         if what == "prior": d = pd.DataFrame(p.map(prior, [(i, md) for md in ("map", "local") for i in range(int(sys.argv[2]))], 1)); g = d.groupby("mode"); print("expected: tau 1, tau2 2, l 0, l2 1, om .994, ru0 .333, xi 1, centre 0, centre2 1, sd .994, wmax: %.3f" % np.mean([np.random.default_rng(i).dirichlet(np.full(KT, 1 / KT)).max() for i in range(20000)])); print(g.mean().round(3).to_string()); print("standard error"); print(g.sem().round(3).to_string())
         else:
-            f, J = (pairs, [(r, h) for h in ("frozen", "frozen2", "map", "local") for r in range(int(sys.argv[3]))]) if what == "pairs" else (calib, [(int(sys.argv[3]), r, int(sys.argv[5]), int(sys.argv[6])) for r in range(int(sys.argv[4]))]); d = pd.DataFrame([x for x in p.imap_unordered(f, J, 1) if x]); d.to_parquet(sys.argv[2]); print("done", len(d))
+            f, J = (pairs, [(r, h) for h in (sys.argv[4].split(",") if len(sys.argv) > 4 else ("frozen", "frozen2", "map", "local")) for r in range(int(sys.argv[3]))]) if what == "pairs" else (calib, [(int(sys.argv[3]), r, int(sys.argv[5]), int(sys.argv[6])) for r in range(int(sys.argv[4]))]); d = pd.DataFrame([x for x in p.imap_unordered(f, J, 1) if x]); d.to_parquet(sys.argv[2]); print("done", len(d))

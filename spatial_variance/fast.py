@@ -12,9 +12,9 @@ from bayes import KT, LLO, LHI, LG, _t10, _lw10
 FLOOR = 1e-3      # smallest precision of a Gaussian summary in the cheap target
 f32 = lambda x: np.ascontiguousarray(x, np.float32)
 class Fast(B.Chain):
-    cap = 0.       # tested: 0 is the only value that never makes the cheap target impossible
+    gain = 3.      # largest gain in log p that the summary of one cell can promise (see sites)
     force = None   # tests only: True / False imposes the local / map mode
-    inner, ng = 20, 2      # cheap moves of the map settings, and of the range field, for each exact check
+    inner, ng = 20, 5      # cheap moves of the map settings, and of the range field, for each exact check
     def __init__(s, n, N, tis, seed=0, c0=None):
         s.g, s.rng = tis, np.random.default_rng(seed); s.d = (n.astype(float), np.log(N), LG[n.astype(int)]); s.ds = [tuple(np.ascontiguousarray(x[i]) for x in s.d) for i in tis.idx]; s.c0 = math.log(max(n.sum(), .5) / N.sum()) if c0 is None else c0; mu, lv = B.moments(n, N)
         s.X = [(np.ascontiguousarray(p[:, 0] - p[:, 0].mean()), np.ascontiguousarray(p[:, 1] - p[:, 1].mean())) for p in tis.P]; s.X4 = [(f32(x), f32(y)) for x, y in s.X]; s.I = range(len(tis.idx)); s.back = np.argsort(np.concatenate(tis.idx))
@@ -51,7 +51,7 @@ class Fast(B.Chain):
             if s.law(q)[0][k] >= .02: return q, f0, g0
             t = q.copy(); t[KT + k] = s.c0 + 3 * rng.normal(); t[2 * KT + k] = math.log(rng.exponential() + 1e-12); f1, g1 = s.cheap(t); pr = lambda y: -.5 * (y[KT + k] - s.c0)**2 / 9 + y[2 * KT + k] - math.exp(y[2 * KT + k]); return (t, f1, g1) if e < f1 - f0 - pr(t) + pr(q) else (q, f0, g0)
         def hmc(q, f0, g0):
-            M = s.mass; p = rng.normal(size=len(q)); h0 = f0 - .5 * p @ p; y, f, g = q.copy(), f0, g0; e = s.eps * rng.uniform(.7, 1.2)
+            M = s.mass; p = rng.normal(size=len(q)); h0 = f0 - .5 * p @ p; y, f, g = q.copy(), f0, g0; e = s.eps * math.exp(rng.uniform(-1.5, .2))      # wide choice of step size: never stuck where the tuned one is too long
             for _ in range(s.leap):
                 p = p + .5 * e * (M.T @ g); y = y + e * (M @ p)
                 if not np.isfinite(y).all() or np.abs(y[KT:2 * KT] - s.c0).max() > 40 or y[2 * KT:].max() > 2 or y[:KT].max() > 20: f = -np.inf; break
@@ -64,15 +64,16 @@ class Fast(B.Chain):
     def reference(s):
         """Gaussian summary of every cell at the reference map, for the SHAPE of the current law (its level set to a reference level): a function of the law only, which is what makes the check exact.
         When all centres move by d, the summaries follow exactly (the cell sees s + d): this is `cheap_value`."""
-        if s.fix is None: s.lev = s.level(s.q); return s.sites(s.E, s.cap)
-        z, E0, s.lev = s.fix[1:3] + (s.fix[5],); w, a, v = s.law(); law = (w, a - (s.level(s.q) - s.lev), v); E = [s.ep(i, l, z, law, e, iters=8 if s.local else 3) for i, l, e in zip(s.I, s.fix[0], E0)]; return s.sites([e if np.isfinite(e["ev"]) else e0 for e, e0 in zip(E, E0)], s.cap)
+        if s.fix is None: s.lev = s.level(s.q); return s.sites(s.E)
+        z, E0, s.lev = s.fix[1:3] + (s.fix[5],); w, a, v = s.law(); law = (w, a - (s.level(s.q) - s.lev), v); E = [s.ep(i, l, z, law, e, iters=8 if s.local else 3) for i, l, e in zip(s.I, s.fix[0], E0)]; return s.sites([e if np.isfinite(e["ev"]) else e0 for e, e0 in zip(E, E0)])
     def level(s, q):
         """Level of a law: log of its mean expression (wide Gaussians capped). Moves by d when all centres move by d."""
         w, a, v = s.law(q); m = a.max(); return float(m + math.log(w @ np.exp(a - m + np.minimum(.5 * v, 1.))))
-    def sites(s, E, cap=.8):
-        """cap: a negative precision may cancel at most this share of what the neighbours know (.8 = as in EP). A lower cap is less exact here but stays stable when the map changes a lot."""
+    def sites(s, E):
+        """Summary of a cell: same slope as in EP at the present map value, and enough curvature (precision) that the cell can never gain more than `gain` in log p by moving away.
+        Without this limit a cell between two Gaussians of the law (no curvature, but a slope) promises an unlimited gain when the map gets stronger."""
         o = []
-        for i, e in zip(s.I, E): l = np.maximum(e["lam"], -cap / np.maximum(e["Sc"], 1e-6)) if "Sc" in e else e["lam"]; l = np.where(np.abs(l) < FLOOR, FLOOR, l); b = e["b"] + (l - e["lam"]) * e["m"]; y = np.sqrt(np.abs(l)); w = np.argsort(l < 0, kind="stable"); X, Y = s.X4[i]; o.append((w, X[w], Y[w], f32(y[w]), f32((b / y)[w]), int((l > 0).sum()), f32((np.sign(l) * y)[w]), float(b.sum()), float(l.sum())))      # cells with a negative precision last
+        for i, e in zip(s.I, E): l = np.maximum(e["lam"], np.maximum(FLOOR, (e["b"] - e["lam"] * e["m"])**2 / (2 * s.gain))) if "m" in e else np.maximum(e["lam"], FLOOR); b = e["b"] + (l - e["lam"]) * e["m"]; y = np.sqrt(np.abs(l)); w = np.argsort(l < 0, kind="stable"); X, Y = s.X4[i]; o.append((w, X[w], Y[w], f32(y[w]), f32((b / y)[w]), int((l > 0).sum()), f32((np.sign(l) * y)[w]), float(b.sum()), float(l.sum())))      # cells with a negative precision last
         return o
     def value(s, r, l, z, d=0.):
         """Cheap log p of one slice. d: how far all centres of the law are from the level of the summaries."""
