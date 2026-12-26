@@ -31,6 +31,15 @@ FB = priors on every unknown, draws from the posterior. LOC = the previous adopt
 - Confirmation simulations: seed 500, once, with M2K and LOC on the same genes.
 - 2026-12-26: seed 500 FAILED validity (map .863). Causes found on other genes: compression of the map at 1%, walk too short. Final version: compression .0001, walk 3 times longer (180 + 480 rounds). New confirmation, written before it runs: seed 600, once; PR 60 genes, usual scenarios 84 genes with M2K and LOC. Same limits. If it fails again: stop and ask the user.
 
+## Mouse 2, the final test: rule written on 2026-12-26 before opening it for this model
+The user agreed to freeze the model and run mouse 2 once. Frozen = bayes.py of commit a0a69d9 with its final settings (compression .0001, 180 + 480 rounds, 40 draws). The code is copied to runs/2026-12-26-mouse2/code and run from there. Work on speed starts at the same time but cannot touch this copy.
+- Data: 700 random gene x type pairs of mouse 2 (seed 2024), hidden cells and hidden patches made as for mouse 1. LOC and M1 run on the same pairs.
+- Rule 1 (does the map bring something in a new animal?): FB - M1 above 0, 95% interval (bootstrap over slices), for cells and for patches.
+- Rule 2 (same as rule (c) of mouse 1): lower end of FB - LOC above -0.1% of the gain LOC - M1, for cells and for patches.
+- Rule 3 (are the errors right on real data?): the share of hidden single cells whose count falls inside the central 90% of what the model predicts, averaged over pairs with at least 1 molecule per cell, is 88-92%. (With rare genes this number is near 90% for almost any model, so they are reported separately.) For patches it is reported without a limit: a hidden patch asks for more than the model promises.
+- Reported without a limit: gain per hidden cell in mouse 2 against mouse 1; are the pairs with a large gain the same in both mice; share of pairs with few effective draws.
+- One run. A pair is run again only if the program crashes or meets the time limit, with the same seed. No change of the model after seeing the result.
+
 # PREVIOUS PHASE (put aside)
 # Fixed before opening mouse 2, the final simulations and the atlas (2026-12-25)
 Development used: mouse 1 (all), simulations with seeds 1 to 5 (final simulations: seed 100). Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.

@@ -2,7 +2,7 @@
 usage: run_scale.py <Sanity run folder> <out> <cells|patch|all> <types separated by commas>"""
 import sys, os, time, math, numpy as np, pandas as pd
 from multiprocessing import Pool
-from ladder import Geometry; from run_mix import patches; from scale import *
+from ladder import Geometry; from run_mix import patches, random_pairs; from scale import *
 def one(z):
     t, g = z; W = T[t]; i, j, geo = W["i"], W["j"], W["geo"]; n = C[i, g].astype(int); N = NT[i]; y = C[j, g].astype(int); t0 = time.time(); R, per = [], {}
     if n.sum() < 20: return R, per, None
@@ -16,9 +16,11 @@ def one(z):
 if __name__ == "__main__":
     src, out, task, types = sys.argv[1:5]; os.makedirs(out, exist_ok=True); genes = open(f"{src}/input/genes.txt").read().split("\n")[:-1]; meta = pd.read_parquet(f"{src}/input/meta.parquet"); C = np.load(f"{src}/input/counts.npy"); NT = np.load(f"{src}/input/N.npy") if os.path.exists(f"{src}/input/N.npy") else C.sum(1).astype(float); XY = meta[["coord_X", "coord_Y"]].to_numpy(); sec = pd.factorize(meta.cell_section, sort=True)[0]; NSEC = sec.max() + 1; T = {}; t0 = time.time()
     hid = np.random.default_rng(11).random(len(NT)) < .1 if task == "cells" else patches(XY, sec) if task == "patch" else np.zeros(len(NT), bool)
-    for t in types.split(","):
+    for t in (sorted(meta.cell_class.unique()) if types == "ALL" else types.split(",")):
         k = (meta.cell_class == t).to_numpy(); i, j = np.where(k & ~hid)[0], np.where(k & hid)[0]; g = Geometry(XY[i], sec[i], *((XY[j], sec[j]) if len(j) else (None, None))); [g.R(0, L) for L in LS + RUS]; g.D2 = [cdist(p, p, "sqeuclidean") for p in g.P]; T[t] = dict(i=i, j=j, geo=g)
-    only = os.environ.get("GENES"); J = sorted([(t, g) for t in T for g in range(len(genes)) if not only or genes[g] in only.split("+")], key=lambda z: -len(T[z[0]]["i"]) * math.sqrt(C[T[z[0]]["i"][:2000], z[1]].mean() + .05)); R, P, maps = [], [], {}; print(len(J), "pairs, hidden", hid.mean().round(3), f"ready {time.time()-t0:.0f}s", flush=True)
+    only = os.environ.get("GENES"); J = sorted([(t, g) for t in T for g in range(len(genes)) if not only or genes[g] in only.split("+")], key=lambda z: -len(T[z[0]]["i"]) * math.sqrt(C[T[z[0]]["i"][:2000], z[1]].mean() + .05)); R, P, maps = [], [], {}
+    if os.environ.get("PAIRS"): keep = random_pairs(T, C, genes, int(os.environ["PAIRS"])); J = [z for z in J if z in keep]
+    print(len(J), "pairs, hidden", hid.mean().round(3), f"ready {time.time()-t0:.0f}s", flush=True)
     with Pool(int(os.environ.get("SLURM_CPUS_PER_TASK", 4))) as p:
         for u, (z, (r, per, k)) in enumerate(zip(J, p.imap(one, J, 1))):
             R += r; P += [dict(type=z[0], gene=genes[z[1]], model=m, **{f"b{u}": x for u, x in enumerate(v)}) for m, v in per.items()]

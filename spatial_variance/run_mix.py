@@ -14,6 +14,9 @@ def patches(XY, sec, R=150., share=.1, seed=21):
             if h[i].mean() >= share: break
             h[i] |= ((XY[i] - XY[c])**2).sum(1) < R * R
     return h
+def random_pairs(T, S, genes, n):
+    """The random gene x type pairs of run_bayes.py (at least 20 visible molecules), so that every model is run on the same ones. T must hold every type."""
+    J = [(t, g) for t in sorted(T) for g in range(len(genes)) if S[T[t]["i"], g].sum() >= 20]; return {J[u] for u in np.random.default_rng(2024).choice(len(J), n, replace=False)}
 def one(z):
     t, g = z; W = T[t]; i, j = W["i"], W["j"]; n = SRC[i, g].astype(int); N = NS[i]; t0 = time.time()
     if n.sum() < 20: return [], None, None
@@ -37,10 +40,12 @@ if __name__ == "__main__":
     SRC = np.load(f"{src}/input/half.npy") if task == "half" else C; NS = SRC.sum(1).astype(float) if task == "half" else NT; ok = (NS > 0) & (NT - NS > 0) if task == "half" else np.ones(len(NT), bool); hid = np.random.default_rng(11).random(len(NT)) < .1 if task == "cells" else patches(XY, sec) if task == "patch" else np.zeros(len(NT), bool); T = {}; t0 = time.time()
     if os.environ.get("DROP"):      # control: remove cells whose counts are better explained by the average profile of another type than by their own label
         TY = meta.cell_class.unique().tolist(); lab = np.array([TY.index(x) for x in meta.cell_class]); pr = np.log(np.stack([(C[lab == u].sum(0) + .5) / (C[lab == u].sum() + .5 * C.shape[1]) for u in range(len(TY))]).T); bad = np.concatenate([(C[u:u + 20000].astype(float) @ pr).argmax(1) for u in range(0, len(C), 20000)]) != lab; ok &= ~bad; print("cells removed", bad.mean().round(3))
-    for t in types.split(","):
+    for t in (sorted(meta.cell_class.unique()) if types == "ALL" else types.split(",")):
         k = np.ones(len(NT), bool) if t == "POOL" else (meta.cell_class == t).to_numpy(); i, j = np.where(k & ~hid & ok)[0], np.where(k & hid & ok)[0]; T[t] = dict(i=i, j=j, geo=None)
         if t != "POOL": T[t]["geo"] = Geometry(XY[i], sec[i], *((XY[j], sec[j]) if len(j) else (None, None))); [T[t]["geo"].R(0, L) for L in LS]
-    G = np.linspace(0, len(genes) - 1, ng).astype(int) if ng else np.arange(len(genes)); J = sorted([(t, g) for t in T for g in G], key=lambda z: -len(T[z[0]]["i"]) * math.sqrt(SRC[T[z[0]]["i"][:2000], z[1]].mean() + .05)); R, P, maps = [], [], {}; print(len(J), "pairs, hidden", hid.mean().round(3), f"ready {time.time()-t0:.0f}s", flush=True)
+    G = np.linspace(0, len(genes) - 1, ng).astype(int) if ng else np.arange(len(genes)); J = sorted([(t, g) for t in T for g in G], key=lambda z: -len(T[z[0]]["i"]) * math.sqrt(SRC[T[z[0]]["i"][:2000], z[1]].mean() + .05)); R, P, maps = [], [], {}
+    if os.environ.get("PAIRS"): keep = random_pairs(T, SRC, genes, int(os.environ["PAIRS"])); J = [z for z in J if z in keep]
+    print(len(J), "pairs, hidden", hid.mean().round(3), f"ready {time.time()-t0:.0f}s", flush=True)
     with Pool(int(os.environ.get("SLURM_CPUS_PER_TASK", 4))) as p:
         for z, (r, per, k) in zip(J, p.imap(one, J, 1)):
             R += r; P += [dict(type=z[0], gene=genes[z[1]], model=m, **{f"b{u}": x for u, x in enumerate(v)}) for m, v in (per or {}).items()]
