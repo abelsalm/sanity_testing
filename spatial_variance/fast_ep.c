@@ -29,9 +29,15 @@ double quick(int n, int k, const float *X, const float *Y, const float *l, const
 int inverse(int n, const double *X, const double *Y, const double *l, double nug, double *M, double *ld) {
     int bad; kernel(n, X, Y, l, nug, M); dpotrf_("U", &n, M, &n, &bad); if (bad) return bad; double s = 0; for (int i = 0; i < n; i++) s += 2 * log(M[(long)i * n + i]); *ld = s; dpotri_("U", &n, M, &n, &bad); return bad;
 }
+/* How much the map moved since the previous round (sum over cells of the KL distance between the two bell curves). EP is finished when this AND the change of log p are small:
+   log p alone can stand still by chance while the map still moves. */
+static double settled(int n, int it, const double *m, const double *S, double *om, double *oS) {
+    double k = 0; if (!it) k = INFINITY; else for (int i = 0; i < n; i++) { double e = m[i] - om[i], q = S[i] / oS[i] - 1; k += .5 * e * e / S[i] + .25 * q * q; }
+    memcpy(om, m, n * sizeof(double)); memcpy(oS, S, n * sizeof(double)); return k;
+}
 /* Expectation propagation on a slice. lam, b: summaries, updated. P: work n x n, on exit the inverse factor V with (K^-1 + diag(lam))^-1 = V V'. Returns log p(counts), -inf if impossible. */
-double ep(int n, const double *M, double ldR, double z, const double *cn, const double *lN, const double *lg, int K, const double *w, const double *a, const double *v, int Q, const double *t, const double *lw, int iters, double tol, double *lam, double *b, double *m, double *S, double *mc, double *Sc, double *o, double *P, int *it_) {
-    double last = -INFINITY, ev = -INFINITY, neg = .8, iz = 1 / z; int bad, one = 1, it;
+double ep(int n, const double *M, double ldR, double z, const double *cn, const double *lN, const double *lg, int K, const double *w, const double *a, const double *v, int Q, const double *t, const double *lw, int iters, double tol, double neg, double rho0, int *ok, double *lam, double *b, double *m, double *S, double *mc, double *Sc, double *o, double *P, int *it_) {
+    double last = -INFINITY, ev = -INFINITY, iz = 1 / z, om[n], oS[n]; int bad, one = 1, it; *ok = 0;
     for (it = 0; it < iters; it++) {
         double ld = ldR + n * log(z), bm = 0, top = 0, far = 0, sum = 0;
         for (int tries = 0;; tries++) {
@@ -46,8 +52,8 @@ double ep(int n, const double *M, double ldR, double z, const double *cn, const 
         if (far) return -INFINITY;
         cells(n, cn, lN, lg, mc, Sc, K, w, a, v, Q, t, lw, 1e-7, o, 0);
         for (int i = 0; i < n; i++) { double u = 1 + lam[i] * Sc[i], y = b[i] + mc[i] / Sc[i]; u = u > 1e-12 ? u : 1e-12; sum += o[3L * i] + .5 * log(u) - .5 * y * y / (lam[i] + 1 / Sc[i]) + .5 * mc[i] * mc[i] / Sc[i]; }
-        ev = sum + .5 * bm - .5 * ld; if (!isfinite(ev)) return -INFINITY; if (fabs(ev - last) < tol) break;
-        last = ev; double rho = it < 2 ? 1. : .7;
+        ev = sum + .5 * bm - .5 * ld; if (!isfinite(ev)) return -INFINITY; if (settled(n, it, m, S, om, oS) < 2 * tol && fabs(ev - last) < tol) { *ok = 1; break; }
+        last = ev; double rho = it < 2 && rho0 >= .7 ? 1. : rho0;
         for (int i = 0; i < n; i++) { double g = o[3L * i + 1], h = o[3L * i + 2], k = 1 + Sc[i] * h, l, lo = neg > 0 ? -neg / (Sc[i] > 1e-6 ? Sc[i] : 1e-6) : 1e-8; k = k > .05 ? k : .05; l = -h / k; if (l < lo) l = lo; lam[i] = (1 - rho) * lam[i] + rho * l; b[i] = (1 - rho) * b[i] + rho * (g + l * (mc[i] + Sc[i] * g)); }
     }
     *it_ = it; return ev;
@@ -55,8 +61,8 @@ double ep(int n, const double *M, double ldR, double z, const double *cn, const 
 
 /* Same as ep, in single precision and without K^-1: with y = sqrt|lam|, J = sign(lam), A = J + y K y:  posterior variance = (J - diag A^-1) / y^2,  mean = J (c - A^-1 J c) / y,  c = b / y.
    w (work, 7 n floats), B (work, n x n floats). Everything per cell (integrals, summaries) stays in double precision. */
-double ep32(int n, const float *X, const float *Y, const float *l, double z, const double *cn, const double *lN, const double *lg, int K, const double *w, const double *a, const double *v, int Q, const double *t, const double *lw, int iters, double tol, double *lam, double *b, double *m, double *S, double *mc, double *Sc, double *o, float *B, float *wk, int *ix, int *it_) {
-    double last = -INFINITY, ev = -INFINITY, neg = .8; int bad, it; float *Xp = wk, *Yp = wk + n, *lp = wk + 2 * n, *y = wk + 3 * n, *c = wk + 4 * n, *u = wk + 5 * n, *d = wk + 6 * n; const double tiny = 1e-4;
+double ep32(int n, const float *X, const float *Y, const float *l, double z, const double *cn, const double *lN, const double *lg, int K, const double *w, const double *a, const double *v, int Q, const double *t, const double *lw, int iters, double tol, double neg, double rho0, int *ok, double *lam, double *b, double *m, double *S, double *mc, double *Sc, double *o, float *B, float *wk, int *ix, int *it_) {
+    double last = -INFINITY, ev = -INFINITY, om[n], oS[n]; int bad, it; *ok = 0; float *Xp = wk, *Yp = wk + n, *lp = wk + 2 * n, *y = wk + 3 * n, *c = wk + 4 * n, *u = wk + 5 * n, *d = wk + 6 * n; const double tiny = 1e-4;
     for (it = 0; it < iters; it++) {
         double ld = 0, bm = 0, top = 0, sum = 0; int far = 0, k;
         for (int tries = 0;; tries++) {
@@ -76,8 +82,8 @@ double ep32(int n, const float *X, const float *Y, const float *l, double z, con
         if (far) return -INFINITY;
         cells(n, cn, lN, lg, mc, Sc, K, w, a, v, Q, t, lw, 1e-7, o, 0);
         for (int i = 0; i < n; i++) { double g = 1 + lam[i] * Sc[i], h = b[i] + mc[i] / Sc[i]; g = g > 1e-12 ? g : 1e-12; sum += o[3L * i] + .5 * log(g) - .5 * h * h / (lam[i] + 1 / Sc[i]) + .5 * mc[i] * mc[i] / Sc[i]; }
-        ev = sum + .5 * bm - .5 * ld; if (!isfinite(ev)) return -INFINITY; if (fabs(ev - last) < tol) break;
-        last = ev; double rho = it < 2 ? 1. : .7;
+        ev = sum + .5 * bm - .5 * ld; if (!isfinite(ev)) return -INFINITY; if (settled(n, it, m, S, om, oS) < 2 * tol && fabs(ev - last) < tol) { *ok = 1; break; }
+        last = ev; double rho = it < 2 && rho0 >= .7 ? 1. : rho0;
         for (int i = 0; i < n; i++) { double g = o[3L * i + 1], h = o[3L * i + 2], e = 1 + Sc[i] * h, r, lo = neg > 0 ? -neg / (Sc[i] > 1e-6 ? Sc[i] : 1e-6) : tiny; e = e > .05 ? e : .05; r = -h / e; if (r < lo) r = lo; lam[i] = (1 - rho) * lam[i] + rho * r; b[i] = (1 - rho) * b[i] + rho * (g + r * (mc[i] + Sc[i] * g)); }
     }
     *it_ = it; return ev;

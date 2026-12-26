@@ -10,7 +10,7 @@ def stats(P):      # per round: log tau, l0, log om, log p, level of the law, sp
 NAMES = ["log_tau", "l0", "log_om", "lp", "level", "spread", "K", "Ru0"]
 def prior(z):
     seed, mode = z; T = W; g = T["g"]; rng = np.random.default_rng(seed); F.quick = lambda *a: 0.; F.L = None
-    fast.F.cells = lambda n, lN, lg, m, S, w, a, v, t, lw, grad=False, skip=0.: (np.zeros((len(n), 3)), np.zeros(3 * KT)) if grad else np.zeros((len(n), 3)); fast.F.ep32 = lambda d, X, Y, l, z, law, lam, b, t, lw, **k: dict(ev=0., lam=lam, b=b, m=0 * b, S=0 * b + z, mc=0 * b, Sc=0 * b + z, it=1)
+    fast.F.cells = lambda n, lN, lg, m, S, w, a, v, t, lw, grad=False, skip=0.: (np.zeros((len(n), 3)), np.zeros(3 * KT)) if grad else np.zeros((len(n), 3)); fast.F.ep32 = lambda d, X, Y, l, z, law, lam, b, t, lw, **k: dict(ev=0., lam=lam, b=b, m=0 * b, S=0 * b + z, mc=0 * b, Sc=0 * b + z, it=1, ok=True)
     s = fast.Fast(np.ones(g.n, int), np.full(g.n, 200.), g, seed, c0=-5.); s.force = mode == "local"; s.warm(120); P = []
     for t in range(1500): s.sweep(); P.append(np.r_[s.phi, 0., s.ru, *s.law()])
     X = stats(np.array(P)); a = np.array(P); return dict(mode=mode, tau=np.exp(X[:, 0]).mean(), tau2=np.exp(2 * X[:, 0]).mean(), l=(X[:, 1].mean() - g.l_mean) / g.l_sd, l2=((X[:, 1] - g.l_mean)**2).mean() / g.l_sd**2, om=np.exp(X[:, 2]).mean(), ru0=X[:, 7].mean(), xi=np.mean([float(x @ x) / len(x) for x in s.xi]), centre=(a[:, 5 + KT:5 + 2 * KT].mean() + 5) / 3, centre2=((a[:, 5 + KT:5 + 2 * KT] + 5)**2).mean() / 9, sd=np.sqrt(a[:, 5 + 2 * KT:]).mean(), wmax=a[:, 5:5 + KT].max(1).mean())

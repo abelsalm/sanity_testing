@@ -11,12 +11,22 @@ import math, numpy as np, bayes as B, fastlib as F
 from bayes import KT, LLO, LHI, LG, _t10, _lw10
 FLOOR = 1e-3      # smallest precision of a Gaussian summary in the cheap target
 f32 = lambda x: np.ascontiguousarray(x, np.float32)
+TRIES = ((None, .8, .7, 25), (0, .8, .4, 80), (0, 0., .4, 120))      # start, limit on negative precisions, step, rounds
+def settle(f, e, n, strict=True):
+    """EP until it really settles (the frozen version kept the last value after 25 rounds even when it was still moving: sometimes a false high value in which the walk got stuck).
+    First from the previous summaries; else from scratch with shorter steps; else without negative precisions (always calmer); else 'impossible'."""
+    for start, neg, rho, iters in TRIES:
+        r = f(e if start is None else dict(lam=np.full(n, 1e-4), b=np.zeros(n)), neg=neg, rho=rho, iters=iters); good = np.isfinite(r["ev"]) and np.isfinite(r["m"]).all() and np.isfinite(r["Sc"]).all()
+        if good and (r["ok"] or not strict): COUNT[neg == 0., start is None] += 1; return r
+    COUNT["impossible"] += 1; r["ev"] = -np.inf; return r
+from collections import Counter; COUNT = Counter()
 class Fast(B.Chain):
     gain = 3.      # largest gain in log p that the summary of one cell can promise (see sites)
+    p_ru = .03; kref = {}
     force = None   # tests only: True / False imposes the local / map mode
     inner, ng = 20, 5      # cheap moves of the map settings, and of the range field, for each exact check
     def __init__(s, n, N, tis, seed=0, c0=None):
-        s.g, s.rng = tis, np.random.default_rng(seed); s.d = (n.astype(float), np.log(N), LG[n.astype(int)]); s.ds = [tuple(np.ascontiguousarray(x[i]) for x in s.d) for i in tis.idx]; s.c0 = math.log(max(n.sum(), .5) / N.sum()) if c0 is None else c0; mu, lv = B.moments(n, N)
+        s.off = []; s.g, s.rng = tis, np.random.default_rng(seed); s.d = (n.astype(float), np.log(N), LG[n.astype(int)]); s.ds = [tuple(np.ascontiguousarray(x[i]) for x in s.d) for i in tis.idx]; s.c0 = math.log(max(n.sum(), .5) / N.sum()) if c0 is None else c0; mu, lv = B.moments(n, N)
         s.X = [(np.ascontiguousarray(p[:, 0] - p[:, 0].mean()), np.ascontiguousarray(p[:, 1] - p[:, 1].mean())) for p in tis.P]; s.X4 = [(f32(x), f32(y)) for x, y in s.X]; s.I = range(len(tis.idx)); s.back = np.argsort(np.concatenate(tis.idx))
         s.phi = np.array([math.log(.5), tis.l_mean, math.log(.3)]); s.ru = 1; s.xi = [np.zeros(u.shape[1]) for u in tis.C[1]]; v = math.exp(lv) * .7; s.q = np.r_[np.log([.55, .25, .15, .05][:KT]), mu + math.sqrt(v) * np.array([.2, -.8, -2., 1.2][:KT]), .5 * np.log(v * np.array([.6, .6, 1., .5][:KT]))]
         s.l = s.ranges(); zero = lambda: [dict(lam=np.full(len(i), 1e-8), b=np.zeros(len(i))) for i in tis.idx]; s.E = s.run(E=zero()); s.lp = s.total(s.E)
@@ -27,23 +37,22 @@ class Fast(B.Chain):
         s.cov = np.diag([.15, .1, .3]); s.st = .4; s.ss = .05; s.hist = []; s.acc = {k: [] for k in ("law", "phi", "comp", "tau", "second", "shift", "ru", "ess", "hmc", "gap", "fall", "slices")}; s.leap = 5; s.eps = .35; s.sc = 1.; s.mass = None; s.fix = None; s.beta = np.zeros(7); s.seen = []; s.local = False
     def ep(s, i, l, z, law, e, **k):
         """log p(counts of slice i) for a log range l, map variance z and law, starting from the summaries e."""
-        r = F.ep32(s.ds[i], *s.X4[i], f32(l), z, law, e["lam"], e["b"], _t10, _lw10, **k)
-        return r if np.isfinite(r["ev"]) else F.ep32(s.ds[i], *s.X4[i], f32(l), z, law, np.full(len(l), 1e-4), np.zeros(len(l)), _t10, _lw10, **k)
+        return settle(lambda e, **q: F.ep32(s.ds[i], *s.X4[i], f32(l), z, law, e["lam"], e["b"], _t10, _lw10, **{**q, **k}), e, len(l), "iters" not in k)
     def run(s, l=None, phi=None, law=None, E=None, **k):
         z = math.exp(2 * (s.phi if phi is None else phi)[0]); law = s.law() if law is None else law; return [s.ep(i, a, z, law, e, **k) for i, a, e in zip(s.I, l or s.l, E or s.E)]
     def polish(s, factor):
         """Double precision for a draw that is kept (the walk itself goes on with the same log p)."""
         z, law = math.exp(2 * s.phi[0]), s.law(); E = []
         for i, e in zip(s.I, s.E):
-            M = F.inverse(*s.X[i], s.l[i]); good = lambda r: np.isfinite(r["ev"]) and np.isfinite(r["m"]).all() and np.isfinite(r["Sc"]).all(); r = F.ep(s.ds[i], M, z, law, e["lam"], e["b"], _t10, _lw10, factor=factor)
-            if not good(r): r = F.ep(s.ds[i], M, z, law, np.full(len(M), 1e-4), np.zeros(len(M)), _t10, _lw10, factor=factor)
-            if not good(r): raise FloatingPointError("double precision failed where single precision passed")
-            r["ev"] = e["ev"]; E.append(r)
+            M = F.inverse(*s.X[i], s.l[i]); r = settle(lambda e, **q: F.ep(s.ds[i], M, z, law, e["lam"], e["b"], _t10, _lw10, factor=factor, **q), e, len(s.l[i])); r["ev"], r["gone"] = e["ev"], r["ev"] - e["ev"]
+            if not np.isfinite(r["gone"]): raise FloatingPointError("double precision failed where single precision passed")
+            E.append(r)
+        s.off.append(sum(r["gone"] for r in E))
         s.E = E
     def cheap(s, q): o, G = F.cells(*s.d, s.rm, s.rS, *s.law(q), _t10, _lw10, grad=True); G[2 * KT:] *= 2; p, g = s.prior_law(q, True); return o[:, 0].sum() + p, G + g
     def step_law(s):
         """As bayes.step_law, but the two kinds of cheap moves come in a random order (the frozen version always starts with the new Gaussian: not exactly reversible)."""
-        R = s.run(law=s.ref, E=s.fix[2], iters=8 if s.local else 2) if s.ref is not None else s.E      # few rounds are enough: any fixed function of the map will do
+        R = s.run(law=s.ref, E=s.fix[2], **s.kref) if s.ref is not None else s.E      # few rounds are enough: any fixed function of the map will do
         if not np.isfinite(s.total(R)): R = s.E
         s.rm, s.rS = s.field("mc", R), s.field("Sc", R); q = s.q.copy(); f0, g0 = start, _ = s.cheap(q); rng = s.rng
         def born(q, f0, g0):      # a Gaussian without cells: new place and width from the prior
@@ -88,15 +97,25 @@ class Fast(B.Chain):
     def freeze(s, l, z):
         E = s.run(l, [.5 * math.log(z)]); s.fix = (l, z, [e if np.isfinite(e["ev"]) else k for e, k in zip(E, s.E)], np.concatenate(l).mean(), math.log(np.concatenate(l).std() + .05), s.level(s.q)); s.beta = np.zeros(7); s.seen = []
     def field_l(s, phi, ru, xi, i): return np.clip(phi[1] + math.exp(phi[2]) * (s.g.C[ru][i] @ xi[i]), LLO, LHI)
+    def bridge(s, a, b):
+        """To change the scale Ru without tearing the field: new weights = M old weights + noise. M carries the old field over to the new patterns as well as they can draw it.
+        (old, new) are jointly Gaussian, each with its own prior N(0, 1), and the way back uses M transposed: exactly reversible for the prior, so the check only needs log p of the counts."""
+        B_ = s.g.__dict__.setdefault("bridges", {})
+        if (a, b) not in B_:
+            lo, hi = min(a, b), max(a, b); o = []
+            for P, Q in zip(s.g.C[lo], s.g.C[hi]):
+                W = np.linalg.solve(Q.T @ Q + 1e-3 * np.trace(Q.T @ Q) / Q.shape[1] * np.eye(Q.shape[1]), Q.T @ P); u, d, v = np.linalg.svd(W, full_matrices=False); o.append((u * np.minimum(d, .995)) @ v)      # lo -> hi
+            half = lambda M: np.linalg.cholesky(np.eye(len(M)) - M @ M.T + 1e-10 * np.eye(len(M))); B_[lo, hi] = [(M, half(M)) for M in o]; B_[hi, lo] = [(M.T, half(M.T)) for M in o]
+        return B_[a, b]
     def step_map(s):
         R = s.reference(); one = lambda i, l, z, d: s.value(R[i], l, z, d); rng = s.rng; phi, ru, xi, l, q_ = s.phi.copy(), s.ru, list(s.xi), list(s.l), s.q; d = s.level(q_) - s.lev; z = math.exp(2 * phi[0]); Q = np.array([one(i, l[i], z, d) for i in s.I]); Q0 = Q.sum()
         if not np.isfinite(Q0): s.acc["second"].append(False); return      # the reference summaries are impossible for the current map
         cor = (lambda l, z, d: float(s.beta @ s.shape(l, z, d))) if s.fix is not None else (lambda *a: 0.); K = K0 = cor(l, z, d); when = {int(s.inner * (2 * j + 1) / (2 * s.ng)) - 1 for j in range(s.ng)}; moved = False
         for k in range(s.inner):      # each move is drawn at random and the range field moves sit symmetrically: the whole sequence reads the same backwards, which the exact check needs
-            if rng.random() < .03:      # another scale Ru for the changes of the range
+            if rng.random() < s.p_ru:      # another scale Ru for the changes of the range
                 r = int(rng.integers(3))
                 if r != ru:
-                    y = [x[:C.shape[1]].copy() if C.shape[1] <= len(x) else np.r_[x, rng.normal(size=C.shape[1] - len(x))] for x, C in zip(xi, s.g.C[r])]; m = [s.field_l(phi, r, y, i) for i in s.I]; q = np.array([one(i, m[i], z, d) for i in s.I]); kk = cor(m, z, d); ok = math.log(rng.random()) < q.sum() + kk - Q.sum() - K; s.acc["ru"].append(ok)
+                    y = [M @ x + H @ rng.normal(size=len(H)) for x, (M, H) in zip(xi, s.bridge(ru, r))]; m = [s.field_l(phi, r, y, i) for i in s.I]; q = np.array([one(i, m[i], z, d) for i in s.I]); kk = cor(m, z, d); ok = math.log(rng.random()) < q.sum() + kk - Q.sum() - K; s.acc["ru"].append(ok)
                     if ok: ru, xi, l, Q, K = r, y, m, q, kk; moved = True
             if rng.random() < .15 and s.st:      # all centres of the law move together, the map takes the difference
                 y = q_.copy(); y[KT:2 * KT] += rng.normal() * s.ss; e = d + y[KT] - q_[KT]; q = np.array([one(i, l[i], z, e) for i in s.I]); kk = cor(l, z, e); ok = math.log(rng.random()) < q.sum() + kk - Q.sum() - K + s.prior_law(y) - s.prior_law(q_); s.acc["shift"].append(ok)
@@ -173,15 +192,15 @@ class Fast(B.Chain):
             if ok: s.xi[i], s.l[i], s.E[i] = xi, l, e
         s.lp = s.total(s.E); s.acc["ess"].append(cnt / len(s.I) / s.ng); s.acc["slices"].append(np.mean(good or [0.]))
     def ranges(s, *a, **k): return s.l if not (a or k) and hasattr(s, "l") else super().ranges(*a, **k)
-    def sweep(s): s.step_law(); (s.step_local(), s.step_field(), s.rng.random() < .3 and s.step_ru(), s.step_shift()) if s.local else s.step_map()
-    def step_ru(s): n, g, s.inner, s.ng = s.inner, s.ng, 1, 0; s.step_map(); s.inner, s.ng = n, g      # (the scale Ru changes in step_map only)
+    def sweep(s): s.step_law(); (s.step_local(), s.step_field(), s.rng.random() < .3 and s.step_ru(), s.step_shift()) if s.local else (s.step_map(), s.step_local(3))      # the few one-by-one moves prevent long stays where the common summaries fit badly
+    def step_ru(s): n, g, k, s.inner, s.ng = s.inner, s.ng, len(s.acc["second"]), 1, 1; s.p_ru = 1.; s.step_map(); s.inner, s.ng, s.p_ru = n, g, .03; del s.acc["second"][k:]      # (the scale Ru changes in step_map only)
     def warm(s, n=60):
-        s.ref = None; s.fix = None; s.set_mass(); half = max(n // 3, 5); Ls, zs = [], []
+        s.ref = None; s.fix = None; s.set_mass(); half = max(n // 3, 5); cuts = [half, n // 2, 3 * n // 4]; Ls, zs = [], []
         for t in range(n):
-            if t == half: s.freeze([np.mean([x[i] for x in Ls[len(Ls) // 2:]], 0) for i in s.I], math.exp(np.mean(zs[len(zs) // 2:])))
-            if t == int(1.5 * half): s.freeze([np.mean([x[i] for x in Ls[half:]], 0) for i in s.I], math.exp(np.mean(zs[half:])))
+            if t in cuts: k = cuts.index(t); u = cuts[k - 1] if k else half // 2; s.freeze([np.mean([x[i] for x in Ls[u:]], 0) for i in s.I], math.exp(np.mean(zs[u:])))      # reference map = mean of the rounds since the last cut
+            if t >= n - 15 and s.local: s.step_map()      # last rounds: both ways are tried, then the choice is made
             s.sweep(); s.fix is not None and t % 3 == 0 and s.learn(); Ls.append(list(s.l)); zs.append(2 * s.phi[0]); m = lambda k, u, d: np.mean(s.acc[k][-u:] or [d])
-            if t == n - max(n // 6, 5) or t == half + 8: s.local = m("second", 12, 0.) < .35      # which way of moving suits this gene
+            if t == n - 1 or t == half + 8: s.local = m("second", 12, 0.) < .5      # which way of moving suits this gene
             if s.force is not None: s.local = s.force
             if t in (5, 15, 30, 45, 90): s.set_mass()
             if t >= 5 and t % 5 == 0: H = np.array(s.hist[len(s.hist) // 2:]); s.cov = np.cov(H.T) + np.diag([1e-3] * 3); s.st = float(np.clip(s.st * math.exp(m("tau", 15, .4) - .4), .02, 2.)); s.ss = float(np.clip(s.ss * math.exp(m("shift", 10, .4) - .4), .001, 1.)); s.sc = float(np.clip(s.sc * math.exp(m("phi", 30, .25) - .25), .3, 2.)); s.eps = float(np.clip(s.eps * math.exp(m("hmc", 10, .75) - .75), .03, .8)); s.leap = int(np.clip(s.leap + np.sign(m("law", 10, .35) - .35), 2, 8))
