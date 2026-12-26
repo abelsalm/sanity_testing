@@ -34,7 +34,11 @@ class Fast(B.Chain):
     def polish(s, factor):
         """Double precision for a draw that is kept (the walk itself goes on with the same log p)."""
         z, law = math.exp(2 * s.phi[0]), s.law(); E = []
-        for i, e in zip(s.I, s.E): r = F.ep(s.ds[i], F.inverse(*s.X[i], s.l[i]), z, law, e["lam"], e["b"], _t10, _lw10, factor=factor); r["ev"] = e["ev"]; E.append(r if np.isfinite(r["m"]).all() and np.isfinite(r["Sc"]).all() else e)
+        for i, e in zip(s.I, s.E):
+            M = F.inverse(*s.X[i], s.l[i]); good = lambda r: np.isfinite(r["ev"]) and np.isfinite(r["m"]).all() and np.isfinite(r["Sc"]).all(); r = F.ep(s.ds[i], M, z, law, e["lam"], e["b"], _t10, _lw10, factor=factor)
+            if not good(r): r = F.ep(s.ds[i], M, z, law, np.full(len(M), 1e-4), np.zeros(len(M)), _t10, _lw10, factor=factor)
+            if not good(r): raise FloatingPointError("double precision failed where single precision passed")
+            r["ev"] = e["ev"]; E.append(r)
         s.E = E
     def cheap(s, q): o, G = F.cells(*s.d, s.rm, s.rS, *s.law(q), _t10, _lw10, grad=True); G[2 * KT:] *= 2; p, g = s.prior_law(q, True); return o[:, 0].sum() + p, G + g
     def step_law(s):
@@ -75,7 +79,7 @@ class Fast(B.Chain):
         w, X, Y, y, c, k, Jy, B, L = r; return F.quick(X, Y, f32(l[w]), y, c - np.float32(d) * Jy, k, z) + B * d - .5 * L * d * d
     def shape(s, l, z, d=0.):
         """Few numbers describing a map: strength, mean and spread of the log range (from the reference), and their squares."""
-        x = np.concatenate(l); t, m, d_ = .5 * math.log(z / s.fix[1]), x.mean() - s.fix[3], math.log(x.std() + .05) - s.fix[4]; return np.array([t, m, d_, t * t, m * m, t * m, d])
+        x = np.concatenate(l); t, m, d_ = .5 * math.log(z / s.fix[1]), x.mean() - s.fix[3], math.log(x.std() + .05) - s.fix[4]; t, m, d_, d = (c * math.tanh(v / c) for v, c in ((t, 1.), (m, 1.), (d_, 1.5), (d, 1.))); return np.array([t, m, d_, t * t, m * m, t * m, d])      # bounded: a quadratic would explode when the map vanishes (log tau -> -inf)
     def learn(s):
         """Smooth part of (exact - cheap), learnt from the exact checks of the warm-up; it is added to the cheap target and frozen with it."""
         if len(s.seen) < 8: return
