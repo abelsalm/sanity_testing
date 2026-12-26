@@ -40,6 +40,14 @@ The user agreed to freeze the model and run mouse 2 once. Frozen = bayes.py of c
 - Reported without a limit: gain per hidden cell in mouse 2 against mouse 1; are the pairs with a large gain the same in both mice; share of pairs with few effective draws.
 - One run. A pair is run again only if the program crashes or meets the time limit, with the same seed. No change of the model after seeing the result.
 
+## Fast engine (fast.py): when may it replace the frozen computation? Written on 2026-12-26 before the comparisons were run
+Same model, so it must give the same answers. 180 rounds thrown away + 960 used (cheaper rounds, twice as many as the frozen version).
+- Q1 data switched off: priors recovered (each number within 3 standard errors).
+- Q2 same posterior as the frozen engine on 50 small-tissue genes drawn from the priors (long walks): z = difference / Monte Carlo error has a mean compatible with 0 (|mean| below 3 standard errors for each quantity) and sd below 1.3; two frozen runs with different seeds are the yardstick. If it fails, look whether the frozen law step (not exactly reversible) explains it, with exact values.
+- Q3 240 new small-tissue genes: truth inside the 90% intervals 88-92% of the time for the map and the expression (average over cells).
+- Q4 hidden cells of mouse 1, the same 700 pairs: lower end of the 95% interval of fast - frozen above -0.1% of the gain LOC - M1 (-20 log units).
+- Reported: CPU time per pair and per effective draw against the frozen engine, by size of the cell type; share of pairs with fewer than 10 effective draws.
+
 # PREVIOUS PHASE (put aside)
 # Fixed before opening mouse 2, the final simulations and the atlas (2026-12-25)
 Development used: mouse 1 (all), simulations with seeds 1 to 5 (final simulations: seed 100). Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.

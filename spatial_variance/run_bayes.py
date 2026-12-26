@@ -4,6 +4,7 @@ import sys, os, time, math, numpy as np, pandas as pd
 from multiprocessing import Pool
 from scipy.special import pdtr; from run_mix import patches; import bayes as B
 ENGINE = __import__("fast").Fast if os.environ.get("ENGINE") == "fast" else None      # ENGINE=fast: same model, faster computation (fast.py)
+WARM, DRAWS = map(int, os.environ["ROUNDS"].split(",")) if os.environ.get("ROUNDS") else (180, 960) if ENGINE else (60 * int(os.environ.get("LONG", 3)), 160 * int(os.environ.get("LONG", 3)))      # rounds thrown away, rounds used (40 of them kept)
 LONG = int(os.environ.get("LONG", 3))      # length of the walk: 180 rounds thrown away, 480 used
 REC = []      # what each draw predicts at the hidden cells; only read, it does not change the draws
 def recording(new):
@@ -22,7 +23,7 @@ def one_(z):
     t, g = z; W = T[t]; i, j = W["i"], W["j"]; n = SRC[i, g].astype(int); N = NS[i]; t0 = time.time(); kw = {}; REC.clear()
     if task in ("cells", "patch"): kw["new"] = (C[j, g].astype(int), NT[j])
     elif task == "half": kw["half"] = (C[i, g].astype(int) - n, NT[i] - N)
-    f = B.sample(n, N, W["tis"], Engine=ENGINE, seed=g, warm=60 * LONG, draws=160 * LONG, thin=4 * LONG, quant=6 if task == "all" else 0, **kw); P = f["trace"]; e = np.exp(P[:, :3]); o = dict(type=t, gene=genes[g], model="FB", cells=len(i), mean=n.mean(), tau=e[:, 0].mean(), tau_sd=e[:, 0].std(), range_um=math.exp(P[:, 1].mean()), om=e[:, 2].mean(), om_sd=e[:, 2].std(), spread=f["lr"].std(), K_used=(P[:, 5:5 + B.KT] > .02).sum(1).mean(), sd_map=f["s"].std(), v_cell=f["v_cell"].mean(), v_model=f["v_model"].mean(), var_x=f["x"].var(), ess_tau=B.ess(P[:, 0]), ess_L=B.ess(P[:, 1]), ess_lp=B.ess(P[:, 3]), seconds=time.time() - t0, **{"acc_" + k: v for k, v in f["acc"].items()}); per = cell = None
+    f = B.sample(n, N, W["tis"], Engine=ENGINE, seed=g, warm=WARM, draws=DRAWS, thin=DRAWS // 40, quant=6 if task == "all" else 0, **kw); P = f["trace"]; e = np.exp(P[:, :3]); o = dict(type=t, gene=genes[g], model="FB", cells=len(i), mean=n.mean(), tau=e[:, 0].mean(), tau_sd=e[:, 0].std(), range_um=math.exp(P[:, 1].mean()), om=e[:, 2].mean(), om_sd=e[:, 2].std(), spread=f["lr"].std(), K_used=(P[:, 5:5 + B.KT] > .02).sum(1).mean(), sd_map=f["s"].std(), v_cell=f["v_cell"].mean(), v_model=f["v_model"].mean(), var_x=f["x"].var(), ess_tau=B.ess(P[:, 0]), ess_L=B.ess(P[:, 1]), ess_lp=B.ess(P[:, 3]), seconds=time.time() - t0, **{"acc_" + k: v for k, v in f["acc"].items()}); per = cell = None
     if f["score"] is not None: o.update(score=f["score"].sum(), ntest=len(f["score"])); per = dict(type=t, gene=genes[g], model="FB", **{f"b{u}": x for u, x in enumerate(np.bincount(sec[j if task != "half" else i], f["score"], minlength=NSEC))})
     if REC: y = C[j, g].astype(float); u = calibration(y, NT[j], np.random.default_rng(g)); o.update(in90=((u > .05) & (u < .95)).mean(), below=(u < .05).mean(), above=(u > .95).mean(), pit=np.bincount((u * 20).astype(int).clip(0, 19), minlength=20).tolist())
     if task == "all": q = np.quantile(f["xs"], [.05, .5, .95], 0); cell = np.stack([f["x"], np.sqrt(f["v_cell"]), np.sqrt(f["v_model"]), f["s"], np.sqrt(f["vs_cell"] + f["vs_model"]), f["lr"], *q, f["xs"][-1]]).astype(np.float32); o["law"] = P[::4, 5:].tolist()
