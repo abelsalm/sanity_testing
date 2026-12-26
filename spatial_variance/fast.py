@@ -45,6 +45,8 @@ class Fast(B.Chain):
         z, law = math.exp(2 * s.phi[0]), s.law(); E = []
         for i, e in zip(s.I, s.E):
             M = F.inverse(*s.X[i], s.l[i]); r = settle(lambda e, **q: F.ep(s.ds[i], M, z, law, e["lam"], e["b"], _t10, _lw10, factor=factor, **q), e, len(s.l[i])); r["ev"], r["gone"] = e["ev"], r["ev"] - e["ev"]
+            if not np.isfinite(r["gone"]):      # rare: settles in single but not in double precision. Then one double-precision pass with the settled summaries, without moving them further
+                r = F.ep(s.ds[i], M, z, law, e["lam"], e["b"], _t10, _lw10, factor=factor, iters=1); r["gone"] = r["ev"] - e["ev"]; r["ev"] = e["ev"]; COUNT["one pass"] += 1
             if not np.isfinite(r["gone"]): raise FloatingPointError("double precision failed where single precision passed")
             E.append(r)
         s.off.append(sum(r["gone"] for r in E))
