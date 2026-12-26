@@ -48,6 +48,7 @@ Same model, so it must give the same answers. 180 rounds thrown away + 960 used 
 - Q2b 40 NEW genes (seed 77), 6 independent walks per gene and engine, 180 + 960 rounds for both; the error is the spread BETWEEN walks. Ten quantities (settings, log p, level and spread of the law, scale Ru, size of the map, error bars of map and expression). Pass if, for each: mean difference over genes within 3 standard errors, and the number of genes with p < .05 is not more than chance allows (binomial p > .01). If it fails: the fast engine is not adopted before the cause is found.
 - Q3 240 new small-tissue genes: truth inside the 90% intervals 88-92% of the time for the map and the expression (average over cells).
 - Q4 hidden cells of mouse 1, the same 700 pairs: lower end of the 95% interval of fast - frozen above -0.1% of the gain LOC - M1 (-20 log units).
+- Q4 RESULT: PASS, +205 [129, 295]; the frozen run compared was the short one, most of the difference comes from pairs where it had fewer than 5 effective draws. Q1, Q2b, Q3, Q4 passed: adopted for new runs. Mouse 2 stays judged with the frozen engine.
 - Reported: CPU time per pair and per effective draw against the frozen engine, by size of the cell type; share of pairs with fewer than 10 effective draws.
 
 # PREVIOUS PHASE (put aside)

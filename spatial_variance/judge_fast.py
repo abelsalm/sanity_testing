@@ -11,7 +11,7 @@ i = A.index.intersection(Z.index).intersection(L.index).intersection(M.index); g
 print(f"scored by all: {len(i)}; LOC - M1 {g:.0f}; frozen - M1 %.0f [%.0f, %.0f]; fast - M1 %.0f [%.0f, %.0f]" % (*ci(Z.loc[i] - M.loc[i]), *ci(A.loc[i] - M.loc[i])))
 print("RULE Q4: fast - frozen %.1f [%.1f, %.1f], limit %.1f:" % (*r, -.001 * g), "PASS" if r[1] > -.001 * g else "FAIL")
 if len(sys.argv) > 5: F = sl(sys.argv[5]); j = i.intersection(F.index); print(f"on the {len(j)} pairs of the longer frozen version: fast - longer frozen %.1f [%.1f, %.1f]" % ci(A.loc[j] - F.loc[j]), "; short frozen - longer frozen %.1f [%.1f, %.1f]" % ci(Z.loc[j] - F.loc[j]))
-q = sa.join(sz, lsuffix="", rsuffix="_z"); q["d"] = (A - Z).sum(axis=1); E = ["ess_tau", "ess_L", "ess_lp"]; q["ess"] = q[E].min(axis=1); q["ess_z"] = q[[e + "_z" for e in E]].min(axis=1)
+q = sa.join(sz.add_suffix("_z")); q["d"] = (A - Z).sum(axis=1); E = ["ess_tau", "ess_L", "ess_lp"]; q["ess"] = q[E].min(axis=1); q["ess_z"] = q[[e + "_z" for e in E]].min(axis=1)
 print("pairs with <10 effective draws: fast %.3f, frozen %.3f" % ((q.ess < 10).mean(), (q.ess_z < 10).mean())); t = "seconds" if "seconds" in sa else None
 if t:
     nc = next(c for c in ("n", "cells", "ntrain") if c in sa); q["size"] = pd.cut(q[nc], [0, 1000, 3000, 10000, 30000, 1e9]); x = q.groupby("size", observed=True).agg(pairs=("d", "size"), fast_s=(t, "median"), frozen_s=(t + "_z", "median"), fast_h=(t, lambda v: v.sum() / 3600), frozen_h=(t + "_z", lambda v: v.sum() / 3600), ess=("ess", "median"), ess_z=("ess_z", "median"))
