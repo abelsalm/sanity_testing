@@ -215,12 +215,13 @@ class Chain:
             W = g.W[s.ru][i]; ln = np.clip(s.phi[1] + om * (W @ s.xi[i] + np.sqrt(np.maximum(1 - (W * W).sum(1), 0)) * s.rng.normal(size=len(j))), LLO, LHI); K = z * gibbs(g.D2n[i], ln, L[i]); e = s.E[i]; m[j] = K @ (e["b"] - e["lam"] * e["m"]); Q = (K * e["lam"]) @ e["A"]; S[j] = np.maximum(z - (K * K * e["lam"]).sum(1) + z * (Q * Q).sum(1), 1e-9)
         return m, S
 
-def sample(n, N, tis, seed=0, warm=60, draws=200, thin=4, new=None, truth=None, true_s=None, half=None, keep=0, c0=None, quant=0):
+def sample(n, N, tis, seed=0, warm=60, draws=200, thin=4, new=None, truth=None, true_s=None, half=None, keep=0, c0=None, quant=0, Engine=None):
     """Runs the chain and accumulates everything over the draws. Outputs per cell: x (log expression) mean and variance, split into 'cell' (what one draw does not know) and 'model' (disagreement between draws); same for the map."""
-    s = Chain(n, N, tis, seed, c0); s.warm(warm); C = len(n); M = 0; a = {k: np.zeros(C) for k in ("x", "x2", "vx", "rate", "s", "s2", "vs", "lr", "u", "us", "low")}; L = []; T = []; ex = []; Z = []
+    s = (Engine or Chain)(n, N, tis, seed, c0); s.warm(warm); C = len(n); M = 0; a = {k: np.zeros(C) for k in ("x", "x2", "vx", "rate", "s", "s2", "vs", "lr", "u", "us", "low")}; L = []; T = []; ex = []; Z = []
     for t in range(draws):
         s.sweep(); T.append(np.r_[s.phi[:3], s.lp, s.ru, *s.law()])
         if t % thin: continue
+        if Engine: s.polish(new is not None)      # fast engine: the kept draws are recomputed in double precision
         M += 1; w, c, v = s.law(); mc, Sc, m, S = (s.field(k) for k in ("mc", "Sc", "m", "S")); o = posterior(*s.d, mc, Sc, w, c, v, _t, _lw); r = np.exp(o[:, :, 0] - o[:, :, 0].max(1, keepdims=True)); r /= r.sum(1, keepdims=True); x = (r * o[:, :, 1]).sum(1); vx = (r * (o[:, :, 2] + o[:, :, 1]**2)).sum(1) - x * x; lev = float(w @ c)
         for k, y in dict(x=x, x2=x * x, vx=vx, rate=(r * o[:, :, 3]).sum(1), s=m + lev, s2=(m + lev)**2, vs=S, lr=np.concatenate(s.ranges())[np.argsort(np.concatenate(s.g.idx))]).items(): a[k] += y
         if truth is not None: a["u"] += (r * ndtr((truth[:, None] - o[:, :, 1]) / np.sqrt(o[:, :, 2]))).sum(1)
