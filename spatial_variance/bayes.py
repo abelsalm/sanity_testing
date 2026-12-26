@@ -55,7 +55,7 @@ def gibbs_(D2, l):
         for j in range(i + 1): A = .5 * (e[i] + e[j]); d = 1.7320508075688772 * math.sqrt(D2[i, j] / A); K[i, j] = r[i] * r[j] / A * (1 + d) * math.exp(-d)
     return K
 from scale import gibbs
-import os; KT = 4; TOL = float(os.environ.get("TOL", .01)); LLO, LHI = math.log(10.), math.log(20000.)
+import os; KT = 4; TOL = float(os.environ.get("TOL", 1e-4)); LLO, LHI = math.log(10.), math.log(20000.)
 
 class Tissue:
     """Positions of the cells of one type, per slice, and what depends only on them."""
@@ -68,7 +68,7 @@ class Tissue:
             g.W = [[corr(np.sqrt(D), r, "m32") @ v for (_, v), D in zip(x, g.D2n)] for r, x in zip(g.Rus, q)]      # g at a new cell = W @ xi + noise of variance 1 - sum W^2
 
 def lowrank(D2, l):
-    """R ~ U U' (pivoted Cholesky, at most TOL of the variance of any cell left out; it is given back as `res`)."""
+    """R ~ U U' (pivoted Cholesky, at most TOL = 0.0001 of the variance of any cell left out; it is given back as `res`)."""
     c, p, k, _ = dpstrf(gibbs_(D2, l), lower=1, tol=TOL); U = np.empty((len(l), k), order="F"); U[p - 1] = np.tril(c)[:, :k]; return U, np.maximum(1 - (U * U).sum(1), 0)
 def solve(U, res, z, lam, b):
     """Map of one slice given what each cell says (precision lam, linear term b): mean, variance, variance without res, log determinant."""

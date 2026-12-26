@@ -29,7 +29,7 @@ def one_(z):
 if __name__ == "__main__":
     out, seed, reps, sc = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4].split(","); OLD = len(sys.argv) > 5; m = pd.read_parquet(f"{S}/meta.parquet"); b = pd.factorize(m.cell_section, sort=True)[0]; XY = m[["coord_X", "coord_Y"]].to_numpy(); NT = np.load(f"{S}/counts.npy").sum(1).astype(float); T = {}; t0 = time.time()
     for t in TY: i = np.where((m.cell_class == t).to_numpy())[0]; g = Geometry(XY[i], b[i]); [g.R(0, L) for L in (LS + RUS if OLD else [])]; g.D2 = [cdist(p, p, "sqeuclidean") for p in g.P]; T[t] = dict(P=XY[i], geo=g, N=NT[i], tis=B.Tissue(XY[i], b[i]))
-    LONG = int(os.environ.get("LONG", 1)); J = [(s, t, r, seed) for t in os.environ.get("TYPES", "Astro+L5 IT+Pvalb").split("+") for s in sc for r in range(reps)]; R = []; print("ready", time.time() - t0, flush=True)
+    LONG = int(os.environ.get("LONG", 3)); J = [(s, t, r, seed) for t in os.environ.get("TYPES", "Astro+L5 IT+Pvalb").split("+") for s in sc for r in range(reps)]; R = []; print("ready", time.time() - t0, flush=True)
     with Pool(int(os.environ.get("SLURM_CPUS_PER_TASK", 4))) as p:
         for k, r in enumerate(p.imap_unordered(one, J, 1)): R += r; pd.DataFrame(R).to_parquet(out) if k % 20 == 19 else None
     d = pd.DataFrame(R); d.to_parquet(out); print(f"done {len(d)} rows {time.time()-t0:.0f}s, longest {d.seconds.max():.0f}s")

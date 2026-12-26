@@ -3,6 +3,7 @@
 import sys, os, time, math, numpy as np, pandas as pd
 from multiprocessing import Pool
 from run_mix import patches; import bayes as B
+LONG = int(os.environ.get("LONG", 3))      # length of the walk: 180 rounds thrown away, 480 used
 def one(z):
     try: return one_(z)
     except Exception as e: print('FAILED', z, repr(e), flush=True); return dict(type=z[0], gene=genes[z[1]], model='FB', failed=repr(e), seconds=0.), None, None
@@ -10,7 +11,7 @@ def one_(z):
     t, g = z; W = T[t]; i, j = W["i"], W["j"]; n = SRC[i, g].astype(int); N = NS[i]; t0 = time.time(); kw = {}
     if task in ("cells", "patch"): kw["new"] = (C[j, g].astype(int), NT[j])
     elif task == "half": kw["half"] = (C[i, g].astype(int) - n, NT[i] - N)
-    f = B.sample(n, N, W["tis"], seed=g, warm=60, draws=160, quant=6 if task == "all" else 0, **kw); P = f["trace"]; e = np.exp(P[:, :3]); o = dict(type=t, gene=genes[g], model="FB", cells=len(i), mean=n.mean(), tau=e[:, 0].mean(), tau_sd=e[:, 0].std(), range_um=math.exp(P[:, 1].mean()), om=e[:, 2].mean(), om_sd=e[:, 2].std(), spread=f["lr"].std(), K_used=(P[:, 5:5 + B.KT] > .02).sum(1).mean(), sd_map=f["s"].std(), v_cell=f["v_cell"].mean(), v_model=f["v_model"].mean(), var_x=f["x"].var(), ess_tau=B.ess(P[:, 0]), ess_L=B.ess(P[:, 1]), ess_lp=B.ess(P[:, 3]), seconds=time.time() - t0, **{"acc_" + k: v for k, v in f["acc"].items()}); per = cell = None
+    f = B.sample(n, N, W["tis"], seed=g, warm=60 * LONG, draws=160 * LONG, thin=4 * LONG, quant=6 if task == "all" else 0, **kw); P = f["trace"]; e = np.exp(P[:, :3]); o = dict(type=t, gene=genes[g], model="FB", cells=len(i), mean=n.mean(), tau=e[:, 0].mean(), tau_sd=e[:, 0].std(), range_um=math.exp(P[:, 1].mean()), om=e[:, 2].mean(), om_sd=e[:, 2].std(), spread=f["lr"].std(), K_used=(P[:, 5:5 + B.KT] > .02).sum(1).mean(), sd_map=f["s"].std(), v_cell=f["v_cell"].mean(), v_model=f["v_model"].mean(), var_x=f["x"].var(), ess_tau=B.ess(P[:, 0]), ess_L=B.ess(P[:, 1]), ess_lp=B.ess(P[:, 3]), seconds=time.time() - t0, **{"acc_" + k: v for k, v in f["acc"].items()}); per = cell = None
     if f["score"] is not None: o.update(score=f["score"].sum(), ntest=len(f["score"])); per = dict(type=t, gene=genes[g], model="FB", **{f"b{u}": x for u, x in enumerate(np.bincount(sec[j if task != "half" else i], f["score"], minlength=NSEC))})
     if task == "all": q = np.quantile(f["xs"], [.05, .5, .95], 0); cell = np.stack([f["x"], np.sqrt(f["v_cell"]), np.sqrt(f["v_model"]), f["s"], np.sqrt(f["vs_cell"] + f["vs_model"]), f["lr"], *q, f["xs"][-1]]).astype(np.float32); o["law"] = P[::4, 5:].tolist()
     return o, per, cell
@@ -20,13 +21,14 @@ if __name__ == "__main__":
     for t in TL: k = (meta.cell_class == t).to_numpy() & ok; i, j = np.where(k & ~hid)[0], np.where(k & hid)[0]; T[t] = dict(i=i, j=j)
     only = os.environ.get("GENES"); J = [(t, g) for t in sorted(T) for g in range(len(genes)) if (genes[g] in only.split("+") if only else SRC[T[t]["i"], g].sum() >= 20)]
     if npair: J = [J[u] for u in np.random.default_rng(2024).choice(len(J), npair, replace=False)]
+    if os.environ.get("SUB"): J = J[:int(os.environ["SUB"])]      # first pairs of the random list
     part = os.environ.get("PART")      # "k/m": this job takes every m-th pair, starting at k
     J = sorted(J, key=lambda z: -len(T[z[0]]["i"]) * math.sqrt(SRC[T[z[0]]["i"][:2000], z[1]].mean() + .05)); J = J[int(part.split("/")[0])::int(part.split("/")[1])] if part else J
     for t in {t for t, _ in J}: W = T[t]; i, j = W["i"], W["j"]; W["tis"] = B.Tissue(XY[i], sec[i], *((XY[j], sec[j]) if len(j) else (None, None)))
     print(len(J), "pairs, hidden", hid.mean().round(3), f"ready {time.time()-t0:.0f}s", flush=True); R, P, cells = [], [], {}; tag = f"{task}_{part.replace('/', 'of') if part else TL[0].replace('/', '-').replace(' ', '_')}"
     with Pool(int(os.environ.get("SLURM_CPUS_PER_TASK", 4))) as p:
-        for u, (z, (r, per, c)) in enumerate(zip(J, p.imap(one, J, 1))):
+        for u, (r, per, c) in enumerate(p.imap_unordered(one, J, 1)):
             R.append(r); P += [per] if per else []
-            if c is not None: cells.setdefault(z[0], {})[genes[z[1]]] = c
-            if u % 100 == 99: print(u + 1, f"{time.time()-t0:.0f}s", flush=True); pd.DataFrame(R).to_parquet(f"{out}/{tag}.parquet")
+            if c is not None: cells.setdefault(r["type"], {})[r["gene"]] = c
+            if u % 20 == 19: print(u + 1, f"{time.time()-t0:.0f}s", flush=True); pd.DataFrame(R).to_parquet(f"{out}/{tag}.parquet"); P and pd.DataFrame(P).to_parquet(f"{out}/slices_{tag}.parquet")
     pd.DataFrame(R).to_parquet(f"{out}/{tag}.parquet"); P and pd.DataFrame(P).to_parquet(f"{out}/slices_{tag}.parquet"); [np.savez(f"{out}/cells_{part.replace('/', 'of') if part else ''}_{t.replace('/', '-').replace(' ', '_')}.npz", index=T[t]["i"], **v) for t, v in cells.items()]; print(f"done {time.time()-t0:.0f}s, longest pair {max(r['seconds'] for r in R):.0f}s")

@@ -29,6 +29,7 @@ FB = priors on every unknown, draws from the posterior. LOC = the previous adopt
 - FB is adopted if (a) validity holds; (b) on the usual simulations its map and expression coverages are, on average over scenarios, at least as close to 90% as LOC's; (c) on hidden cells and hidden patches of mouse 1 (the same random pairs for both, seed 2024) the total score is not worse than LOC: lower end of the 95% interval of FB - LOC above -0.1% of the gain of LOC over M1.
 - "Artificially smoothed?": size (sd over cells) of the estimated map against the true one, for one chosen fit, averages and FB, and for single draws of FB.
 - Confirmation simulations: seed 500, once, with M2K and LOC on the same genes.
+- 2026-12-26: seed 500 FAILED validity (map .863). Causes found on other genes: compression of the map at 1%, walk too short. Final version: compression .0001, walk 3 times longer (180 + 480 rounds). New confirmation, written before it runs: seed 600, once; PR 60 genes, usual scenarios 84 genes with M2K and LOC. Same limits. If it fails again: stop and ask the user.
 
 # PREVIOUS PHASE (put aside)
 # Fixed before opening mouse 2, the final simulations and the atlas (2026-12-25)
