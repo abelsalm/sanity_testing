@@ -11,7 +11,7 @@ def stabilise(C):       # genes in columns. NaiveDE.stabilize: phi from var = me
 class GP:
     """y = c + f + noise, f ~ GP(0, sk2 RBF(l)), noise ~ N(0, sn2); maximum likelihood per column of Y."""
     def __init__(g, P, blocks, grid, Pt=None, bt=None):
-        g.blocks, g.grid = blocks, grid; g.E = {l: [np.linalg.eigh(np.exp(-cdist(P[i], P[i])**2 / 2 / l / l)) for i in blocks] for l in grid}; g.Kt = {l: [np.exp(-cdist(Pt[j], P[i])**2 / 2 / l / l) for i, j in zip(blocks, bt)] for l in grid} if Pt is not None else None; g.bt = bt
+        g.blocks, g.grid = blocks, grid; g.nt = 0 if Pt is None else len(Pt); g.E = {l: [np.linalg.eigh(np.exp(-cdist(P[i], P[i])**2 / 2 / l / l)) for i in blocks] for l in grid}; g.Kt = {l: [np.exp(-cdist(Pt[j], P[i])**2 / 2 / l / l) for i, j in zip(blocks, bt)] for l in grid} if Pt is not None else None; g.bt = bt
     def fit(g, Y, mean=True):
         n, G = Y.shape; best = np.full(G, np.inf); par = np.zeros((G, 4)); D = np.exp(np.linspace(-7, 7, 29))      # D = sn2 / sk2
         for il, l in enumerate(g.grid):
@@ -22,7 +22,7 @@ class GP:
                 c = b / a if mean else np.zeros(G); rss = q - (2 * c * b - c * c * a if mean else 0); s = np.maximum(rss / n, 1e-12); L = .5 * (n * np.log(s) + ld + n); k = L < best; best[k] = L[k]; par[k] = np.c_[np.full(G, il), c, s, s * d][k]
         return par, best
     def posterior(g, Y, par, new=False):
-        n, G = Y.shape; nt = sum(map(len, g.bt)) if new else n; M, S = np.zeros((nt, G)), np.zeros((nt, G))
+        n, G = Y.shape; nt = g.nt if new else n; M, S = np.zeros((nt, G)), np.zeros((nt, G))
         for il in np.unique(par[:, 0]).astype(int):
             k = np.where(par[:, 0] == il)[0]; l = g.grid[il]; c, s, sn = par[k, 1], par[k, 2], par[k, 3]
             for q, (i, (e, V)) in enumerate(zip(g.blocks, g.E[l])):
