@@ -154,3 +154,11 @@ Plan in PREREGISTRATION.md before the runs. compare.py gives exactly the old mou
 - Sanity's written values are the most probable values with a symmetric error; for zero counts this predicts worse than its own formula computed exactly. The comparison uses the exact formula, the program is reported beside it.
 - Hidden molecules: with our EARLIER version (M2K), better than all in both mice; Sanity 4.6% / 5.1% less likely, Sanity by type 0.9% / 1.0%, 20 neighbours + own count 0.4% / 0.3%. Final model running (jobs 478122, 478123).
 - Mistakes made: first run stopped on slices where a rare type has only hidden cells (fixed in novatest.py); a time limit set too short.
+
+### Hidden molecules with the final model (2026-12-28, jobs 478122 and 478123, 700 pairs each, none failed)
+Replaces the interim numbers above, which used the earlier version M2K (kept in judge_interim_earlier_version.json/.txt). Same rules, same pairs, same hidden molecules.
+- Ours minus method, mouse 1 / mouse 2: M2K +3319 / +2533; NoVaTeST map + own count +15002 / +10463; 20 neighbours + own count +20630 / +14488; ours without map +35925 / +28834; type average + own count +46317 / +35864; Sanity by type +49599 / +40757; Sanity (all cells) +234400 / +195413. Every 95% interval above 0.
+- Less likely than ours, per hidden value: Sanity 4.7% / 5.1%, Sanity by type 1.0% / 1.1%, neighbours 0.4% / 0.4%, NoVaTeST map 0.3% / 0.3%. Order of the methods unchanged.
+- 90% ranges contain 90.1% / 90.2% of the hidden counts (pairs with at least one molecule).
+- Few effective draws (< 10): 35 / 32 pairs of 700, kept in the score. The longest pair took 5 h in mouse 1 and 2.6 h in mouse 2.
+- Note: the mouse 1 hidden patches score comes from the run before the fast engine (same model); the other tests use the runs listed in judge.txt.
