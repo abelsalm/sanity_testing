@@ -51,6 +51,16 @@ Same model, so it must give the same answers. 180 rounds thrown away + 960 used 
 - Q4 RESULT: PASS, +205 [129, 295]; the frozen run compared was the short one, most of the difference comes from pairs where it had fewer than 5 effective draws. Q1, Q2b, Q3, Q4 passed: adopted for new runs. Mouse 2 stays judged with the frozen engine.
 - Reported: CPU time per pair and per effective draw against the frozen engine, by size of the cell type; share of pairs with fewer than 10 effective draws.
 
+## Comparison with Sanity, NoVaTeST and naive methods: written on 2026-12-27 before the new comparisons were run (asked by the user)
+Seen before: on mouse 1, hidden cells and patches, earlier versions of our model beat NB, 20 neighbours, NoVaTeST and Sanity. Never computed: the same methods on mouse 2; any method but ours on the seed 600 genes; hidden molecules with the final model.
+The model is frozen: nothing in it changes whatever the result. Every method and every test below is reported, also when our model loses.
+- Methods. Naive: each cell alone (raw count; Jeffreys gamma for its uncertainty); average of the type (gamma law); 20 nearest cells (gamma law). Published: Sanity 3.2.0, original program, all cells together; the same formula inside one cell type (Sanity in its best conditions); NoVaTeST, re-implemented (the public code does not run as is), as published, and "helped": its smooth map followed by a gamma count law fitted on the visible cells, so that it is not punished for working on transformed counts. Ours: final model (FB), and several Gaussians without map (M1K).
+- Test A, invented genes (seed 600, the 84 usual genes already used for FB): error on the expression of each cell, error on the map, share of truths inside 90% bars. Meaningful for Sanity (expression, bars), neighbours (both), NoVaTeST (map only: it has no value for one cell).
+- Test B, hidden cells and patches, mouse 2 (700 pairs, FB already scored), mouse 1 as a repeat. Meaningful for NoVaTeST and the neighbours. Sanity is not made to predict unseen cells: it only says "a typical cell"; reported with this remark.
+- Test C, hidden molecules (half of the molecules of every cell), both mice, the 700 random pairs (seed 2024). The fairest test for Sanity: value given to a cell that we do see. Naive methods and the helped NoVaTeST map are also updated with the cell's own visible count. FB with the fast engine, 180 + 960 rounds, one run.
+- FB is called better than a method on a test if the 95% interval of the difference (bootstrap over slices) is above 0, worse if below 0, otherwise equal. Main score log p; squared error on the hidden half and share inside the central 90% (pairs with at least 1 visible molecule per cell) are reported beside it. Also by expression level.
+- Mouse 2 is not an untouched test any more for the hidden molecules; since nothing is tuned, it is a repeat, not a new exam.
+
 # PREVIOUS PHASE (put aside)
 # Fixed before opening mouse 2, the final simulations and the atlas (2026-12-25)
 Development used: mouse 1 (all), simulations with seeds 1 to 5 (final simulations: seed 100). Mouse 2 simple statistics (counts, distances) were seen on 2026-12-23.
