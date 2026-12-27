@@ -12,7 +12,7 @@ def sanity(n, N, d):
     subprocess.run([BIN, "-f", d + "/in.tsv", "-d", d, "-n", "1", "--device", "cpu"], check=True, stdout=subprocess.DEVNULL, env=dict(os.environ, PATH="/data-master/conda/envs/sanity/bin:" + os.environ["PATH"])); os.remove(d + "/in.tsv")
     return [pd.read_csv(f"{d}/{x}.txt", sep="\t", index_col=0).loc["gene"].to_numpy(float) for x in ("ltqs_posterior", "ltqs_posterior_error_bars")]
 def one(t):
-    i = np.where((m.cell_class == t).to_numpy())[0]; g = Geometry(XY[i], b[i]); N = NT[i]; W = dict(P=XY[i], geo=g, N=N); D = [(s, r, *make(s, np.random.default_rng([SEED, Q.SC.index(s), TY.index(t), r]), W)) for s in SCN for r in range(REPS)]; X = np.stack([d[2] for d in D], 1).astype(float); P = XY[i]
+    i = np.where((m.cell_class == t).to_numpy())[0]; g = Geometry(XY[i], b[i]); g.D2 = [K.nv.cdist(p, p, "sqeuclidean") for p in g.P]; N = NT[i]; W = dict(P=XY[i], geo=g, N=N); D = [(s, r, *make(s, np.random.default_rng([SEED, Q.SC.index(s), TY.index(t), r]), W)) for s in SCN for r in range(REPS)]; X = np.stack([d[2] for d in D], 1).astype(float); P = XY[i]
     nn = np.zeros((len(i), 20), int) - 1
     for q in g.blocks: k = min(21, len(q)); nn[q, :k - 1] = np.asarray(q)[cKDTree(P[q]).query(P[q], k=k)[1].reshape(len(q), k)[:, 1:]]
     phi = max(curve_fit(lambda a, p: a + p * a * a, X.mean(0), X.var(0))[0][0], 1e-3); A = np.c_[np.ones(len(N)), np.log(N)]; L = np.log(X + 1 / (2 * phi)); Z = L - A @ np.linalg.lstsq(A, L, rcond=None)[0] + L.mean(0); gp = nv.GP(P, g.blocks, K.GRID); par, _ = gp.fit(Z); mp, Sp = gp.posterior(Z, par); ml = K.loo(gp, Z, par); R = []
