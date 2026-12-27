@@ -130,3 +130,10 @@ gpu.py: pure Python + PyTorch, all genes and slices in one batch. Same model, pr
 - Double precision costs little here (600 x 600: .028 against .022 ms), so no single/double switching is needed for the exact part.
 - Tried: replacing library solve by explicit inverse in the cheap step: slower. Kept: block solve (5%), distance formula compiled in one pass (about 12%).
 - Matrix step alone at 1,200 cells: useful speed 1.5 times higher than at 600, so large slices should gain at least as much (not tested with the full engine).
+
+### Real time, GPU against C engine (2026-12-27): full model, same 128 genes x 4 slices, 180 + 960 rounds, start to finish, idle machines
+- One H100 (PyTorch): 30 min 30. C engine on half a node (128 threads = 64 cores): 33 min 03. C engine on a whole node (128 cores, one gene per core): 21 min 44.
+- So one H100 = about half a CPU node. My earlier guess for a whole node (10 to 15 min) was too good: memory is shared (794 ms per round against 563 uncrowded) and the run waits for its slowest gene.
+- The C runs lose time at the end (one gene per process: mean 900 s, slowest 1303 s on the whole node). With a long list of genes the whole node would need about 15 min per 128 genes, half a node about 26 (calculated).
+- Answers: map difference between engines = 7% of the map error bar in the middle gene, 35% at the 95th percentile, 4 of 128 genes above 50% (max 65%). Useful draws per gene similar (median 90 GPU, 83 C; below 10: 8 and 10 genes).
+- TO CHECK before adoption: over 128 genes, three of six settings differ on average by about 2 standard errors (log tau -.020 +- .010, log om +.099 +- .047, log p +1.0 +- .6). They are linked to each other and the data-off test passed, so chance is possible, but a repeat with other seeds is needed.
