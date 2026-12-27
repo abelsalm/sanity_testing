@@ -137,3 +137,10 @@ gpu.py: pure Python + PyTorch, all genes and slices in one batch. Same model, pr
 - The C runs lose time at the end (one gene per process: mean 900 s, slowest 1303 s on the whole node). With a long list of genes the whole node would need about 15 min per 128 genes, half a node about 26 (calculated).
 - Answers: map difference between engines = 7% of the map error bar in the middle gene, 35% at the 95th percentile, 4 of 128 genes above 50% (max 65%). Useful draws per gene similar (median 90 GPU, 83 C; below 10: 8 and 10 genes).
 - TO CHECK before adoption: over 128 genes, three of six settings differ on average by about 2 standard errors (log tau -.020 +- .010, log om +.099 +- .047, log p +1.0 +- .6). They are linked to each other and the data-off test passed, so chance is possible, but a repeat with other seeds is needed.
+
+### Page on the quality tests (2026-12-27, asked by the user; runs/2026-12-27-quality-page): two corrections
+Made after the mouse 2 verdict, exploratory; no rule, no model changed.
+- "Map against no map" was not exact for FB - M1: M1 has no map AND one Gaussian only. Mouse 2, cells: several Gaussians +2507, map +9435, fully Bayesian version +747 (sum 12689). Against several Gaussians without map: FB +10182 [9025, 11343] cells, +9289 [7934, 10682] patches. Rule 1 stays passed, conclusion unchanged, size about 80%.
+- Rule 3 (88-92% of hidden counts inside the central 90%) does not separate models: M1 89.8%, M1K 89.7%, FB 89.9% (cells). It shows FB is not over-confident, not that it is better. M1 has the wrong shape (histogram .83 to 1.20 instead of 1), M1K and FB do not.
+- Gain per hidden value by mean count: .001 below .1 molecule per cell, .142 between 3 and 10. 50 best pairs = 78%; the 74 pairs with <10 effective draws = 61%.
+- Gap: the hidden-molecules score (a main score) was never run with FB, nor on mouse 2. It is the only real-data test of the value given to a visible cell. Proposed to the user for mouse 1.
