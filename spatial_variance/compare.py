@@ -55,7 +55,7 @@ def one(t):
         if HALF: gam("NB_own", np.full(len(y), f[g]), r, True); rw = (own + .5) / NS[j]; q = own + .5; add("raw", nb(y, M * rw, q), nbcdf(y - 1, M * rw, q), nbcdf(y, M * rw, q), own / NS[j])
         tr = lambda q: np.log(q + 1 / (2 * phi)) - B[0, g] - B[1, g] * np.log(M) + mean[g]; add("GPc", *lp_gauss(y, tr, mt[:, g], St[:, g] + par[g, 3])); add("NoVaTeST", *lp_gauss(y, tr, mt[:, g], St[:, g] + np.maximum(vz[:, g], .01 * par[g, 3])))
         if HALF:
-            k = CI[j]; e, s = SAN[0][g, k].astype(float), SAN[1][g, k].astype(float); lam = M * np.exp(np.minimum(e + s * gh[:, None], 0.)); w = np.exp(gw)[:, None]; add("Sanity", logsumexp(y * np.log(lam) - lam - gammaln(y + 1) + gw[:, None], 0), (w * np.where(y > 0, pdtr(y - 1, lam), 0.)).sum(0), (w * pdtr(y, lam)).sum(0), np.exp(e + s * s / 2))
+            k = CI[j]; e, s = SAN[0][g, k].astype(float), SAN[1][g, k].astype(float); lam = M * np.exp(np.minimum(e + s * gh[:, None], 0.)); w = np.exp(gw)[:, None]; add("Sanity", logsumexp(y * np.log(lam) - lam - gammaln(y + 1) + gw[:, None], 0), (w * np.where(y > 0, pdtr(y - 1, lam), 0.)).sum(0), (w * pdtr(y, lam)).sum(0), np.exp(e))      # exp(x): the best way to read Sanity's value (merfish/04_check_heldout.py)
     return R
 def pool(g):
     """Sanity's own formula (one Gaussian, all cells of all types together), exact integral."""
