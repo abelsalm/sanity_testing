@@ -144,3 +144,13 @@ Made after the mouse 2 verdict, exploratory; no rule, no model changed.
 - Rule 3 (88-92% of hidden counts inside the central 90%) does not separate models: M1 89.8%, M1K 89.7%, FB 89.9% (cells). It shows FB is not over-confident, not that it is better. M1 has the wrong shape (histogram .83 to 1.20 instead of 1), M1K and FB do not.
 - Gain per hidden value by mean count: .001 below .1 molecule per cell, .142 between 3 and 10. 50 best pairs = 78%; the 74 pairs with <10 effective draws = 61%.
 - Gap: the hidden-molecules score (a main score) was never run with FB, nor on mouse 2. It is the only real-data test of the value given to a visible cell. Proposed to the user for mouse 1.
+
+### Comparison with Sanity, NoVaTeST and naive methods (2026-12-27, asked by the user; runs/2026-12-27-comparisons)
+Plan in PREREGISTRATION.md before the runs. compare.py gives exactly the old mouse 1 scores for NB, kNN, GPc, NoVaTeST (largest gap 0.0).
+- Hidden cells, mouse 2, ours minus method: NoVaTeST map + gamma count law +2359 [2058, 2652]; 20 neighbours +3838 [3340, 4332]; ours without map +10182; type average +11710; Sanity by type +12689; NoVaTeST as published +51254; Sanity (all cells) +74389. Patches and mouse 1: same order, every interval above 0.
+- So a neighbour average makes 67% of the way from the type average to our model (47% on patches), NoVaTeST's map with a count law 80% (76%). Our lead over good simple smoothers is real but modest.
+- NoVaTeST as published loses because of its bell curve on transformed counts, not because of its map.
+- Invented genes (seed 600), error per cell against ours: Sanity program 1.24, same formula exact 1.18, 20 neighbours + own count 1.13, NoVaTeST map + own count 1.12, raw 1.96. One kind of cell: neighbours only 1.05. Naive methods kept in their better variant (log of the mean). Part of the gap with groups of cells is a constant shift. Map error: NoVaTeST 1.28 (1.18 helped), neighbours 1.31.
+- Sanity's written values are the most probable values with a symmetric error; for zero counts this predicts worse than its own formula computed exactly. The comparison uses the exact formula, the program is reported beside it.
+- Hidden molecules: with our EARLIER version (M2K), better than all in both mice; Sanity 4.6% / 5.1% less likely, Sanity by type 0.9% / 1.0%, 20 neighbours + own count 0.4% / 0.3%. Final model running (jobs 478122, 478123).
+- Mistakes made: first run stopped on slices where a rare type has only hidden cells (fixed in novatest.py); a time limit set too short.
