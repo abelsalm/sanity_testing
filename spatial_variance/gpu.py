@@ -13,6 +13,13 @@ def chol_inv(A):
     n = A.shape[-1]
     if n <= BASE: L, bad = torch.linalg.cholesky_ex(A); d = L.diagonal(dim1=-2, dim2=-1); return torch.linalg.solve_triangular(L, torch.eye(n, dtype=A.dtype, device=A.device).expand_as(L), upper=False), 2 * d.clamp_min(1e-300 if A.dtype == D else 1e-38).log().sum(-1), bad > 0
     h = (n // 2 + BASE - 1) // BASE * BASE if n > 2 * BASE else n // 2; V1, l1, b1 = chol_inv(A[..., :h, :h]); L21 = A[..., h:, :h] @ V1.mT; V2, l2, b2 = chol_inv(torch.baddbmm(A[..., h:, h:], L21, L21.mT, alpha=-1)); V = torch.zeros_like(A); V[..., :h, :h] = V1; V[..., h:, h:] = V2; V[..., h:, :h] = -(V2 @ (L21 @ V1)); return V, l1 + l2, b1 | b2
+def forward(L, c, block=128):
+    """L^-1 c, block after block."""
+    c = c[..., None].clone(); n = L.shape[-1]
+    for i in range(0, n, block):
+        j = min(i + block, n); c[:, i:j] = torch.linalg.solve_triangular(L[:, i:j, i:j], c[:, i:j], upper=False)
+        if j < n: c[:, j:] -= L[:, j:, i:j] @ c[:, i:j]
+    return c[..., 0]
 def cells(n, lN, lg, m, S, w, a, v, t, lw, grad=False):
     """Per cell: log of sum_k w_k int Poisson(n | N e^x) Normal(x | a_k + m, v_k + S) dx, slope and curvature in m. n, m, S: (batch, cells); law: (batch, K). grad: also the slopes in the law, per cell."""
     w, a, v = w[:, None], a[:, None], v[:, None]; nn = n[..., None]; V = v + S[..., None]; iv = 1 / V; eta = (lN + m)[..., None] + a; lam = eta.exp(); x = ((nn + 1e-300).log() - eta).clamp(0, 50)
@@ -130,7 +137,7 @@ class GPU:
     def sites(s, E): m = s.t.fm; l = torch.maximum(E["lam"], ((E["b"] - E["lam"] * E["m"])**2 / (2 * GAIN)).clamp_min(FLOOR)); b = E["b"] + (l - E["lam"]) * E["m"]; y = l.sqrt() * m; return y.to(F), (b * m / l.sqrt()).to(F), (b * m).sum(1), (l * m).sum(1)
     def quick(s, r, l, z, d, I=None):
         """Cheap log p of the items I: what each cell says is a fixed Gaussian."""
-        I = torch.arange(s.B * s.S, device=s.t.dev) if I is None else I; y, c, b, L = (x[I] for x in r); dd = d[s.gid[I]]; c = c - dd.to(F)[:, None] * y; A = s.kern(l, s.sid[I], F).mul_(y[:, :, None] * y[:, None]).mul_(z[s.gid[I]].to(F)[:, None, None]); A.diagonal(dim1=1, dim2=2).add_(1.); G, bad = torch.linalg.cholesky_ex(A); u = torch.linalg.solve_triangular(G, c[..., None], upper=False)[..., 0]; s.count["quick"] = s.count.get("quick", 0) + len(I)
+        I = torch.arange(s.B * s.S, device=s.t.dev) if I is None else I; y, c, b, L = (x[I] for x in r); dd = d[s.gid[I]]; c = c - dd.to(F)[:, None] * y; A = s.kern(l, s.sid[I], F).mul_(y[:, :, None] * y[:, None]).mul_(z[s.gid[I]].to(F)[:, None, None]); A.diagonal(dim1=1, dim2=2).add_(1.); G, bad = torch.linalg.cholesky_ex(A); u = forward(G, c); s.count["quick"] = s.count.get("quick", 0) + len(I)
         o = .5 * ((c * c).sum(1) - (u * u).sum(1)).to(D) - G.diagonal(dim1=1, dim2=2).log().sum(1).to(D) + b * dd - .5 * L * dd * dd; return torch.where((bad > 0) | ~o.isfinite(), -math.inf, o)
     def reference(s):
         if s.fix is None: s.lev = s.level(s.q); return s.sites(s.E)

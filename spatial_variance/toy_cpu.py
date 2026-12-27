@@ -6,6 +6,7 @@ import bayes as B
 if model == "const1": B.KT = 1
 import fast, fastlib as F; from bayes import LG, _t10, _lw10; from multiprocessing import Pool
 z = dict(np.load(toy)); T = B.Tissue(z["P"], z["b"]); K = B.KT
+if model.startswith("const"): fast.Fast.p_ru = 0; fast.Fast.step_ru = lambda s: None
 if model.startswith("const"): T.C = [[np.zeros((len(u), 1)) for u in r] for r in T.C]; T.one = [[np.zeros(1) for _ in r] for r in T.one]      # no pattern: the range is l0 everywhere, the rest of the engine is unchanged
 class NoMap(fast.Fast):
     """Law only: every cell on its own."""
