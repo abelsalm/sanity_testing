@@ -119,3 +119,14 @@ Checks made after the verdict (after_mouse2.py, cannot change it):
 - Error bars pair by pair: spread around 90% is 1.11 (cells) and 1.22 (patches) times chance. Right on average, a little uneven between genes; worst patch pair L2/3 IT Ptpru, 4.7 chance errors too high (interval too wide).
 - Limits: one new animal, same technique and gene panel; the interval redraws slices, not animals. This test checks predicted counts, not the split between map and cell-to-cell differences, and says nothing about v.
 - Engine flaw (false EP values): not visible in this verdict, but not excluded for single genes.
+
+### GPU toy: the same model in PyTorch (2026-12-27, asked by the user; runs/2026-12-27-gpu-toy)
+gpu.py: pure Python + PyTorch, all genes and slices in one batch. Same model, priors, EP rules. Toy: L2/3 IT, mouse 1, 4 slices of ~590 cells, up to 128 genes. No rule was written before this toy: exploratory, the engine is NOT adopted.
+- log p at fixed settings, 16 genes x 4 slices: largest difference with the C engine below .0001.
+- Data off (256 walks): the 12 settings recover their priors, all within 1.7 standard errors.
+- Posterior, 8 genes x 4 walks per engine: nomap, const1, const4, local4: no average difference beyond 2.1 standard errors. One open point: Slc30a3, Ru lower on GPU (8 walks .29) than in C (16 new walks .85), p = .04; Ru hardly moves inside a walk in either engine; log p agrees. Data-off test says the Ru move is correct: slow mixing or chance, to be redone with longer walks.
+- Few effective draws in these short walks (worst quantity: about 5 to 13 per walk), so the comparison would miss small differences.
+- Time per gene and round on H100 with 1 / 8 / 32 / 128 genes: local4 210 / 50 / 18 / 11.4 ms; const4 140 / 24 / 11 / 7.6; const1 136 / 25 / 10 / 6.8; nomap 11 / 1.5 / .5 / .4. C engine, one uncrowded core: 563, 494, 482, 10 ms. So 128 genes on one H100 = about 49, 65, 71 and 28 cores (short timings, 10 rounds after 16; the full run of 32 walks was 28% slower per round than its short timing). A100 about half as fast as H100. Full nodes here have 128 cores: one H100 does not beat a whole CPU node by itself.
+- Double precision costs little here (600 x 600: .028 against .022 ms), so no single/double switching is needed for the exact part.
+- Tried: replacing library solve by explicit inverse in the cheap step: slower. Kept: block solve (5%), distance formula compiled in one pass (about 12%).
+- Matrix step alone at 1,200 cells: useful speed 1.5 times higher than at 600, so large slices should gain at least as much (not tested with the full engine).
