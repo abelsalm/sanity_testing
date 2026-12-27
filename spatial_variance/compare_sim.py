@@ -13,12 +13,14 @@ def sanity(n, N, d):
     with open(d + "/in.tsv", "w") as f: f.write("GeneID\t" + c + "\n" + "\n".join(g + "\t" + "\t".join(map(str, v)) for g, v in (("gene", n), ("rest", r))) + "\n")
     subprocess.run([BIN, "-f", d + "/in.tsv", "-d", d, "-n", "1", "--device", "cpu"], check=True, stdout=subprocess.DEVNULL, env=dict(os.environ, PATH="/data-master/conda/envs/sanity/bin:" + os.environ["PATH"])); os.remove(d + "/in.tsv")
     return read()
-def one(t):
+def one(z):
+    t, part = z      # part: every 7th gene of this type (the maps are fitted on all of them)
     i = np.where((m.cell_class == t).to_numpy())[0]; g = Geometry(XY[i], b[i]); g.D2 = [K.nv.cdist(p, p, "sqeuclidean") for p in g.P]; N = NT[i]; W = dict(P=XY[i], geo=g, N=N); D = [(s, r, *make(s, np.random.default_rng([SEED, Q.SC.index(s), TY.index(t), r]), W)) for s in SCN for r in range(REPS)]; X = np.stack([d[2] for d in D], 1).astype(float); P = XY[i]
     nn = np.zeros((len(i), 20), int) - 1
     for q in g.blocks: k = min(21, len(q)); nn[q, :k - 1] = np.asarray(q)[cKDTree(P[q]).query(P[q], k=k)[1].reshape(len(q), k)[:, 1:]]
     phi = max(curve_fit(lambda a, p: a + p * a * a, X.mean(0), X.var(0))[0][0], 1e-3); A = np.c_[np.ones(len(N)), np.log(N)]; L = np.log(X + 1 / (2 * phi)); Z = L - A @ np.linalg.lstsq(A, L, rcond=None)[0] + L.mean(0); gp = nv.GP(P, g.blocks, K.GRID); par, _ = gp.fit(Z); mp, Sp = gp.posterior(Z, par); ml = K.loo(gp, Z, par); R = []
     for c, (sc, r, n, x, s, *_) in enumerate(D):
+        if c % 7 != part: continue
         s0 = s - s.mean(); f = n.sum() / N.sum(); nf = n.astype(float)
         def add(name, xh=None, cx=None, sh=None, cs=None): d = None if sh is None else sh - sh.mean() - s0; R.append(dict(scenario=sc, type=t, rep=r, model=name, realised=n.mean(), size=s.std(), rmse_x=np.nan if xh is None else np.sqrt(((xh - x)**2).mean()), shape_x=np.nan if xh is None else (xh - x).std(), cover_x=np.nan if cx is None else np.mean(cx), rmse_s=np.nan if d is None else np.sqrt((d**2).mean()), cover_s=np.nan if cs is None else np.mean(cs), size_map=np.nan if sh is None else sh.std()))
         def gam(name, rate, shape, sh=None): a, q = shape + nf, shape / rate + N; u = gammainc(a, q * np.exp(x)); add(name, digamma(a) - np.log(q), (u > .05) & (u < .95), sh); add(name + "_lm", np.log(a / q))      # _lm: log of the mean instead of mean of the log
@@ -32,7 +34,7 @@ def one(t):
     return R
 if __name__ == "__main__":
     t0 = time.time()
-    with Pool(3) as p: d = pd.DataFrame(sum(p.map(one, TY, 1), []))
+    with Pool(21) as p: d = pd.DataFrame(sum(p.map(one, [(t, q) for t in TY for q in range(7)], 1), []))
     d.to_parquet(out); F = pd.read_parquet("/data-master/runs/2026-12-25-full-bayes/sim/final2_usual.parquet"); F = F[(F.model == "FB") & (F.scenario != "PR")]; k = ["scenario", "type", "rep"]; j = d[d.model == "raw"].merge(F[k + ["realised", "true_size"]], on=k, suffixes=("", "_fb")); print("same genes as our model:", len(j), "largest difference in mean count", (j.realised - j.realised_fb).abs().max(), "and in map size", (j["size"] - j.true_size).abs().max())
     a = pd.concat([d, F[k + ["model", "rmse_x", "rmse_s", "cover_x", "cover_s"]]]); order = ["raw", "type", "kNN", "kNN_own", "NB_own", "Sanity", "M1", "M1K", "NoVaTeST", "NoVa+", "FB"]
     order += ["kNN_own_lm", "NB_own_lm", "NoVa+_lm"]
