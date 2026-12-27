@@ -107,3 +107,15 @@ User: "push as you can without modifying the theory and the quality, systems for
 - Total 442 thread-hours, of which 385 for the 217 pairs above 10,000 cells. Longest pair 5.5 h = length of the whole job. 100 processes ran on 50 physical cores: each one twice as slow, same total throughput.
 - Where the time goes in large pairs: half in the cheap moves, half in the exact checks; both are cubic in the number of cells of a slice (up to 1,200).
 - Tried and NOT kept: merging close cells in the cheap moves only (checks/merge2.py). 20 to 40 times cheaper for smooth genes (Fndc7), nothing for short-range genes (Ust: range 78 um, no cell can be merged). Expected total gain about 1.3 times (estimate from 6 pairs): not worth new code and a new validation.
+
+### Mouse 2, the final test: all three rules pass (2026-12-27, frozen model, one run, 700 pairs, no failure, no rerun)
+- Cells: FB - M1 = 12689 [11293, 14085]; FB - LOC = 635 [498, 778] (limit -12). Patches: 11432 [9853, 13012]; 590 [402, 783] (limit -11). Rules 1 and 2 PASS.
+- Rule 3 PASS: 89.9% of the hidden counts inside the central 90% (167 pairs with mean >= 1). Patches: 90.0% (161 pairs).
+- Reported: gain per hidden cell .0351 (mouse 1: .0422, other pairs); on the 95 pairs present in both mice .0357 against .0322. Same pairs gain: rank correlation .52 (cells), .67 (patches). Pairs with <10 effective draws: 11% and 9%.
+Checks made after the verdict (after_mouse2.py, cannot change it):
+- The gain is concentrated: the 50 best pairs give 78% of FB - M1 in cells. The map is better in 77% of pairs, and in 31 of 31 slices.
+- FB - LOC is small and comes from few pairs: without the 50 best pairs +31 (cells) and -21 (patches). 534 of the 635 come from the 74 pairs with <10 effective draws. For most genes the full Bayesian model predicts like LOC; its interest there is one coherent posterior, not a better score.
+- 64% of FB - M1 comes from those same 74 poorly explored pairs. The score itself is fair (hidden counts), but the settings and error bars of these genes are the least reliable ones.
+- Error bars pair by pair: spread around 90% is 1.11 (cells) and 1.22 (patches) times chance. Right on average, a little uneven between genes; worst patch pair L2/3 IT Ptpru, 4.7 chance errors too high (interval too wide).
+- Limits: one new animal, same technique and gene panel; the interval redraws slices, not animals. This test checks predicted counts, not the split between map and cell-to-cell differences, and says nothing about v.
+- Engine flaw (false EP values): not visible in this verdict, but not excluded for single genes.
