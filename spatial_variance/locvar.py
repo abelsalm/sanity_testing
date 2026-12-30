@@ -4,7 +4,7 @@
     phi(r) = 1 + c2(r) m(r) / (1 - share): variance / Poisson variance for a cell of typical size at r (m = its expected count)
     c2(r) = [sum w u (r2 - floor - rel mu^2) + k0 b ctr2] / [sum w u mu^2 + k0 b]      w = closeness, u = mu^2 / V^2 gives less weight to cells whose square is noisy, ctr2 = general trend"""
 import math, numpy as np; from scipy.optimize import minimize; from scipy.spatial.distance import cdist
-FS, K0 = (.25, .5, 1., 2., 4.), (10., 30., 100., 300., np.inf); SQ3 = math.sqrt(3)
+FS, K0 = (.5, 1., 2., 4.), (10., 30., 100., 300., np.inf); SQ3 = math.sqrt(3)
 def patterns(X, N, sec, folds=10, k=10, seed=0):
     """Main patterns of the other genes. Returns (fold of each gene, [scores computed without the genes of that fold])."""
     f = X.sum(0) / N.sum(); m = N[:, None] * f; Z = np.clip((X - m) / np.sqrt(m + .1 * m * m + 1e-9), -5, 5).astype(np.float32); s = np.unique(sec, return_inverse=True)[1]; c = np.bincount(s)
@@ -29,12 +29,14 @@ def trends(r2, fl, er, mu, lev):
     xm, lo, hi = x.mean(), x.min(), x.max(); cc = np.exp(np.clip(g[0] + g[1] * (x - xm), -30, 6)); V = fl + er + cc * mu * mu; h = cc * mu * mu / V; J = np.c_[h, h * (x - xm)]; Hi = np.linalg.pinv(J.T @ J + 1e-9 * np.eye(2)); e = (r2 - V) / V; S = Hi @ ((J * e[:, None]).T @ (J * e[:, None])) @ Hi; pen = np.linalg.inv(np.linalg.inv(S + 1e-12 * np.eye(2)) + np.diag([1 / 9., 1.]))
     def se(l): d = np.clip(l, lo, hi) - xm; return np.exp(np.clip(g[0] + g[1] * d, -30, 6)) * np.sqrt(np.minimum(pen[0, 0] + 2 * d * pen[0, 1] + d * d * pen[1, 1], 4.))
     return dict(phi=math.exp(p), c2=math.exp(c), a=g[0], b=g[1], se=se, f=lambda l: np.exp(np.clip(g[0] + g[1] * (np.clip(l, lo, hi) - xm), -30, 6)))
+SYS = .2      # the stated error of the expected count is itself uncertain by about 20% (measured on development fake genes)
+rel_ = lambda s: s.er / s.mu**2
 class Local:
     def __init__(s, n, N, mu, rel, lr, P, sec, hid=None):
         s.v = ~hid if hid is not None else np.ones(len(n), bool); s.n, s.N, s.mu, s.P, s.sec, s.L = n.astype(float), N, np.maximum(mu, 1e-6), P, sec, np.exp(np.clip(lr, math.log(20.), math.log(20000.))); s.r2 = (s.n - s.mu)**2; s.fl = s.mu * np.maximum(1 - s.mu / N, .05); s.er = np.minimum(rel, 5) * s.mu**2; s.Nt = np.median(N); s.lev = np.log(s.mu / N * s.Nt); v = s.v; s.tr = trends(s.r2[v], s.fl[v], s.er[v], s.mu[v], s.lev[v]); s.ct = s.tr["f"](s.lev); s.V = s.fl + s.er + s.ct * s.mu**2
         u = s.mu**2 / s.V**2; s.A = u * (s.r2 - s.fl - s.er); s.B = u * s.mu**2; s.b = s.B[v].mean(); s.sl = [np.where(sec == a)[0] for a in np.unique(sec)]; s.D = [cdist(P[a], P[a[v[a]]]) for a in s.sl]; s.noise = ((s.A - s.B * s.ct)[v]**2).sum() / s.B[v].sum()
         s.mt = np.exp(s.lev); s.sh = np.maximum(1 - s.mt / s.Nt, .05)
-    def weights(s, f): return [((1 + SQ3 * d / (f * s.L[a])[:, None]) * np.exp(-SQ3 * d / (f * s.L[a])[:, None])) * (a[:, None] != a[s.v[a]][None]) for a, d in zip(s.sl, s.D)]      # a cell never counts for itself
+    def weights(s, f, ring=0.): return [((1 + SQ3 * d / (f * s.L[a])[:, None]) * np.exp(-SQ3 * d / (f * s.L[a])[:, None])) * (a[:, None] != a[s.v[a]][None]) * (d >= ring * s.L[a][:, None]) for a, d in zip(s.sl, s.D)]      # a cell never counts for itself
     def sums(s, W): A, B = np.zeros(len(s.n)), np.zeros(len(s.n)); [(A.__setitem__(a, w @ s.A[a[s.v[a]]]), B.__setitem__(a, w @ s.B[a[s.v[a]]])) for a, w in zip(s.sl, W)]; return A, B
     def c2(s, A, B, k0): return s.ct if np.isinf(k0) else (A + k0 * s.b * s.ct) / (B + k0 * s.b)
     def phi(s, c): return np.maximum(1 + c * s.mt / s.sh, .1)
@@ -47,16 +49,17 @@ class Local:
                 q = ds(s.r2[v], s.var(s.c2(A, B, k))[v]).sum(); s.grid[f, k] = q
                 if best is None or q > best[0]: best = (q, f, k, A, B, W)
         _, s.f, s.k0, A, B, W = best; s.c = s.c2(A, B, s.k0); s.gain = best[0] - s.grid[1., np.inf]; s.p = s.phi(s.c)
-        if np.isinf(s.k0): s.se = np.zeros(len(s.n)); s.neff = np.full(len(s.n), float(v.sum())); s.se = np.sqrt(s.tr["se"](s.lev)**2 + s.noise / s.B[v].sum() * .25); return s      # no local part: only the error of the trend
+        if np.isinf(s.k0): s.se = np.zeros(len(s.n)); s.neff = np.full(len(s.n), float(v.sum())); s.se = np.sqrt((SYS * np.minimum(rel_(s), 5))**2 + s.tr['b']**2 * s.ct**2 * np.minimum(rel_(s), 1) + s.tr["se"](s.lev)**2 + s.noise / s.B[v].sum() * .25); return s      # no local part: only the error of the trend
         K = s.k0 * s.b; e2 = np.zeros(len(s.n)); w1 = np.zeros(len(s.n)); w2 = np.zeros(len(s.n))
         for a, w in zip(s.sl, W): j = a[v[a]]; e2[a] = (w * w) @ ((s.A - s.B * s.c)[j]**2); w1[a] = w.sum(1); w2[a] = (w * w).sum(1)
-        s.neff = w1**2 / np.maximum(w2, 1e-12); e0 = w2 * s.noise * s.b; s.se = np.sqrt((K / (B + K) * s.tr["se"](s.lev))**2 + (np.maximum(e2, .5 * e0)) / (B + K)**2 + (K / (B + K))**2 * s.noise / K); return s
+        s.neff = w1**2 / np.maximum(w2, 1e-12); e0 = w2 * s.noise * s.b; s.se = np.sqrt((SYS * np.minimum(rel_(s), 5))**2 + (K / (B + K))**2 * s.tr['b']**2 * s.ct**2 * np.minimum(rel_(s), 1) + (K / (B + K) * s.tr["se"](s.lev))**2 + (np.maximum(e2, .5 * e0)) / (B + K)**2 + (K / (B + K))**2 * s.noise / K); return s
     def test(s, R=199, seed=0):
-        """Do tight and loose cells gather in space, beyond the level? Scores shuffled between cells of the same slice and similar level."""
+        """Do tight and loose cells gather in space, beyond the level? Scores shuffled between cells of the same slice and similar level.
+        Cells closer than half the map distance are left out: they share the error of their expected count, which looks like a pattern (seen on perfect Poisson fake genes)."""
         v = np.where(s.v)[0]; q = np.clip((s.r2 / s.V)[v], 0, 20); rng = np.random.default_rng(seed); g = np.empty(len(v), int); ps = {c: k for k, c in enumerate(v)}; S = [np.array([ps[c] for c in a[s.v[a]]], int) for a in s.sl]
         for k, a in enumerate(S): g[a] = k * 5 + np.minimum(np.argsort(np.argsort(s.lev[v[a]])) * 5 // max(len(a), 1), 4)
         q = q - (np.bincount(g, q, g.max() + 1) / np.maximum(np.bincount(g, minlength=g.max() + 1), 1))[g]; Ws = []
-        for f in (.5, 1., 2.): W = s.weights(f); Ws.append([w[s.v[a]] / np.maximum(w[s.v[a]].sum(1, keepdims=True), 1e-9) for a, w in zip(s.sl, W)])
+        for f in (1., 2.): W = s.weights(f, .5); Ws.append([w[s.v[a]] / np.maximum(w[s.v[a]].sum(1, keepdims=True), 1e-9) for a, w in zip(s.sl, W)])
         o = np.argsort(g, kind="stable"); Q = np.empty((R + 1, len(q))); Q[0] = q
         for r in range(R): Q[r + 1, o] = q[np.lexsort((rng.random(len(q)), g))]
         T = np.stack([sum(((Q[:, a] @ w.T) * Q[:, a]).sum(1) for a, w in zip(S, W)) for W in Ws]); Z = ((T - T[:, 1:].mean(1, keepdims=True)) / T[:, 1:].std(1, keepdims=True)).max(0); return float((Z >= Z[0]).mean()), float(Z[0])

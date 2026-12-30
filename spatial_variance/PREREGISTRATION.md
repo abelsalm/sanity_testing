@@ -106,3 +106,6 @@ Real tissue: 500 random gene x type pairs with at least .3 molecule per cell and
  R3 observed variance of hidden cells in the thirds predicted tight / middle / loose must follow the prediction (reported).
  R4 below Poisson: hidden cells where the map says "below 1" (upper 95% end < 1): observed ratio, with interval. Compared with fake P0 genes.
 Mouse 1 is looked at first; mouse 2 is run after the method is fixed. Mouse 2 is no longer an untouched mouse.
+Changes made on development fake genes, before any real result (2026-12-30):
+- factor .25 removed; the test F2 leaves out cells closer than half the map distance (they share the error of their expected count: false signal in 60% of P0 genes); bars include the error of the level and 20% on the stated error of the expected count.
+- Added control for real tissue, TWINS: for 100 of the real pairs, a fake gene with the same cells, the same fitted map and the general trend of the variance only (gamma law), refitted from the start. R2, R4 and the share of pairs with "local" variance must be clearly larger in the real genes than in their twins; the twins measure what is artefact.
