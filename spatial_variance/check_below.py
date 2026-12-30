@@ -1,4 +1,5 @@
 """Extra test (added after seeing mouse 1, before mouse 2): zones that LOOK tighter than Poisson in the raw local measurement (map distance x 1, no pull to the trend): are their HIDDEN cells tighter too?
+ known = cells whose expected count is well known (its squared error is below half of the Poisson variance): the readable version
  usage: check_below.py <mouse folder> <means folder> <out.parquet>   per pair, version and band of raw phi: sums over hidden cells of r2, mu, er, predicted V by trend, number of cells"""
 import sys, os, glob, numpy as np, pandas as pd; from multiprocessing import Pool; import locvar as V
 BANDS = [-np.inf, .6, .8, 1., 1.25, 1.6, 2.5, 5., np.inf]
@@ -6,7 +7,7 @@ def one(f):
     t, g = os.path.basename(f)[:-4].split("__"); t = names[t]; z = np.load(f); i, h = z["i"], z["hid"]; G = genes.index(g); pos, W = T[t]; n = (z["n"] if "n" in z.files else C[i, G]).astype(float); N = NT[i] - (C[i, G] - n); R = []
     for how, F in (("place", None), ("alike", W[1][W[0][G]][pos[i]])):
         o = V.measure(n, N, z["mu"].astype(float), z["rel"], z["lr"], XY[i], sec[i], F, h, test=False); A, B = o.sums(o.weights(1.)); raw = 1 + A / np.maximum(B, 1e-12) * o.mt
-        for lv, sel in (("all", o.mu > 0), ("above1", o.mu >= 1), ("above3", o.mu >= 3)):
+        for lv, sel in (("all", o.mu > 0), ("known", o.er < .5 * o.mu), ("known1", (o.er < .5 * o.mu) & (o.mu >= 1))):
             q = np.digitize(raw, BANDS) - 1
             for b in range(len(BANDS) - 1): k = h & sel & (q == b); R.append(dict(type=t, gene=g, how=how, level=lv, band=b, r2=o.r2[k].sum(), mu=o.mu[k].sum(), er=o.er[k].sum(), v=o.V[k].sum(), n=int(k.sum()), raw=(raw * o.mu)[k].sum(), vis=float((sel & (q == b) & ~h).sum())))
     return R
