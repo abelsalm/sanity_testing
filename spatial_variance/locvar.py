@@ -90,4 +90,4 @@ def measure(n, N, mu, rel, lr, P, sec, F=None, hid=None, test=True):
     for _ in range(2):      # a negative weight for an average of neighbours makes no sense: leave it out
         if (b[1:3] < 0).any(): A[:, :2] *= (b[1:3] > 0); mu, b = alike(n, m0, A, v, c0); b[1:3] = np.maximum(b[1:3], 0) * (np.abs(A[:, :2]).sum(0) > 0)
     mu = mu * n[v].sum() / mu[v].sum(); rel = (abs(1 - b[1] - b[2]) * np.sqrt(rel) + abs(b[1]) * np.sqrt(K[0][1]) + abs(b[2]) * np.sqrt(K[1][1]))**2      # the three share the same neighbours: errors add up fully (cautious)
-    o = Local(n, M, mu, rel, lr, P, sec, hid).fit(); o.pt = o.test() if test else (np.nan, np.nan); o.mix = b[1:3]; return o
+    o = Local(n, M, mu, rel, lr, P, sec, hid).fit(); o.pt = o.test() if test else (np.nan, np.nan); o.mix = b[1:3]; o.mu_model = m0; return o
