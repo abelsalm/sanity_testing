@@ -181,3 +181,14 @@ USER: variance is local; in some regions all cells may be very high with a varia
 - Genes changing more than 2x between regions (290 / 264): relative variance 0.89 -> 0.27 and 0.98 -> 0.32 from low to high regions, lower where high in 93%; contrast repeats between mice (0.78). Absolute biological variance still rises, ~ mean^1.2.
 - A first version gave a six-fold drop: too strong, the level came from the half used to choose the regions. Corrected value: about three-fold.
 - Not separated: true precision against a mix of cell groups in the low regions. Regions smaller than about 300 um not tested.
+
+## 2026-12-30. Local variance, step 1: a measurement (current model unchanged)
+Asked by the user: variance of close and alike cells, compared with perfect Poisson, as a map. Method and rules: PREREGISTRATION.md. Results: runs/2026-12-30-local-variance (README, verdict.txt).
+- Fake genes, seed 700, once: F1 passed (90% bars contain the truth in 88%), F2 passed (0% false alarms), F3 passed but too easy (1% of the cells of true zones at 0.6 are found: low power).
+- Real tissue, 500 pairs, hidden cells: ratio to Poisson 1.46 / 1.48 (typical pair, mouse 1 / 2). R1 passed in both mice: relative difference that follows the level better than constant (+23 / +28 per 1,000 hidden cells). R2, main version, NOT passed: extra local detail +1.5 [-0.1, 3.1] / +0.7 [-0.1, 1.4]. Neighbours-only version passes barely in both (+2.8 [0.3, 6.1] / +1.3 [0.04, 2.7]). Twins: no difference with real genes for the extra local detail (100 pairs, gain -0.2 real, 0.0 twins).
+- Low to high places of the same gene (hidden cells): real difference 72% to 45% / 65% to 41%; ratio 1.46 to 1.62 / 1.46 to 1.61. Not an artefact: twins built 91% to 60% are measured 85% to 54%; constant fake genes give slope 0.
+- R4: no cell clearly below 1, so tested by zones (check_below.py, added after mouse 1, before mouse 2): zones that look 0.72 give 1.37 [1.19, 1.62] / 1.50 [1.33, 1.70] on hidden cells. Poisson kept as the law of the counts.
+- "Alike" lowers the squared real difference by 36% / 35%.
+- Checks: hidden cells behave like random visible cells (look_hidden.py); leak through the cell total in the patterns of the other genes: 0.1% at the median, above 5% in 2% of the pairs (look_leak.py), frozen version kept.
+- Worry removed: the model's map is not improved in real tissue by plain neighbour averages (gain 0.1% of the squared error), so the bias seen on fake genes with a changing on/off mix is rare in real genes.
+- Decision for the user (step 2): put "difference follows the level" in the model, tested against a changing mix of on and off cells.

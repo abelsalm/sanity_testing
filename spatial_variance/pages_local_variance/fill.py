@@ -1,0 +1,1 @@
+import pandas as pd, numpy as np, json; D="/data-master/runs/2026-12-30-local-variance/page_slices/"; d=pd.read_csv(D+"info.csv"); L=(d.type+"|"+d.gene)[np.isfinite(d.k0)].tolist(); open(D+"index.html","w").write(open(D+"template.html").read().replace("__LOCAL__",json.dumps(L))); print(len(L),"of",len(d))
