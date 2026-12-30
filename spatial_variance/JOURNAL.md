@@ -173,3 +173,11 @@ USER: wants the true biological variance next, with a proposal of several models
 - Floor: perfectly regular initiation with random decay has Fano 1/2 (simulation 0.505); after capture of a fraction p, 1 - p/2. So a sub-Poisson part may exist but be hidden under real differences: the check does not exclude it.
 - Reading: Weidemann 2023 and Foreman & Wollman 2020 only through abstracts/excerpts (pages blocked automatic reading).
 Proposed: (1) own-difference spread that follows the level, then (2) a map of the departure from this law; rival (3) proportions of the groups changing in space; (4) law narrower than Poisson: not now.
+
+### Variance region by region (2026-12-30; fano_local.py, look_local.py, look_local2.py in runs/2026-12-30-variance-options)
+USER: variance is local; in some regions all cells may be very high with a variance below Poisson. The previous check averaged over regions and could not see this. New check: regions of about 60 cells of one type (side about 330-1000 um, 7 types with >= 100 regions), chosen on half of the cells, measured on the other half.
+- In the 10% of regions with the highest expression (above 1 molecule per cell): 0 of 467 / 0 of 462 genes below Poisson; lowest 1.10 / 1.08; median 2.27 / 2.40. In the 10% tightest regions: none clearly below 1; median 1.94 / 1.97. Control with 0.7 x Poisson hidden in the high regions: median 0.83 / 0.84, below 1 in 82-86%, twice (2 se) in 232 of 467 genes.
+- Variance IS local: regions chosen as tight on half of the cells are tighter on the other half in 84% / 87% of genes (control 51% / 57%); 76% / 82% at similar expression.
+- Genes changing more than 2x between regions (290 / 264): relative variance 0.89 -> 0.27 and 0.98 -> 0.32 from low to high regions, lower where high in 93%; contrast repeats between mice (0.78). Absolute biological variance still rises, ~ mean^1.2.
+- A first version gave a six-fold drop: too strong, the level came from the half used to choose the regions. Corrected value: about three-fold.
+- Not separated: true precision against a mix of cell groups in the low regions. Regions smaller than about 300 um not tested.
