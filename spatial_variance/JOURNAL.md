@@ -162,3 +162,14 @@ Replaces the interim numbers above, which used the earlier version M2K (kept in 
 - 90% ranges contain 90.1% / 90.2% of the hidden counts (pairs with at least one molecule).
 - Few effective draws (< 10): 35 / 32 pairs of 700, kept in the score. The longest pair took 5 h in mouse 1 and 2.6 h in mouse 2.
 - Note: the mouse 1 hidden patches score comes from the run before the fast engine (same model); the other tests use the runs listed in judge.txt.
+
+### Next step, biological variance: check of the "narrower than Poisson" idea (2026-12-30; runs/2026-12-30-variance-options, fano_check.py, fano_both.py)
+USER: wants the true biological variance next, with a proposal of several models to choose from; own guess = precise programming narrows the Poisson law. Nothing implemented. Exploratory check, no rule written before.
+- Without any model: counts of neighbouring cells (same type, 3 nearest), exposure = molecules of the other genes. F = variance / Poisson variance. A mixture of Poisson laws can never give F < 1.
+- 8503 gene x type measures in two mice: none below 1 by 4 se, none below 1 by 2 se in both mice (8 single ones at 2 se, fewer than chance gives). Above 1 molecule per cell: lowest 1.11 and 1.12, F > 1.5 in 90-92%. Control with 0.7 x Poisson variance: found below 1 (4 se) in 90-94% above 0.1 molecule. Partner chosen by similarity in the other genes: same conclusion.
+- F repeats between mice: rank correlation 0.97 (1201 pairs above 1 molecule).
+- Relative variance falls with the mean, power -0.6 (all pairs) and -0.73 (same gene across types): variance ~ mean^1.3-1.4, between bursts (1) and cell state (2). Across types, so could partly be type differences.
+- Split "constant excess" / "relative spread" by depth: constant part 1.25-1.28 against 0.97-0.99 in the control, but poorly determined (correlation between mice .59; 92 pairs below 1 twice against 66 in the control). Not a proof.
+- Floor: perfectly regular initiation with random decay has Fano 1/2 (simulation 0.505); after capture of a fraction p, 1 - p/2. So a sub-Poisson part may exist but be hidden under real differences: the check does not exclude it.
+- Reading: Weidemann 2023 and Foreman & Wollman 2020 only through abstracts/excerpts (pages blocked automatic reading).
+Proposed: (1) own-difference spread that follows the level, then (2) a map of the departure from this law; rival (3) proportions of the groups changing in space; (4) law narrower than Poisson: not now.
