@@ -1,7 +1,8 @@
 """Local variance of ONE gene in ONE cell type, from close and alike cells (PREREGISTRATION.md, "Local variance, step 1").
-    n = count, N = total of the cell, mu = expected count from the neighbours alone, rel = squared relative error of mu
-    r2 = (n - mu)^2      E[r2] = floor + rel mu^2 + c2(r) mu^2      floor = mu (1 - mu/N) (chance)
-    phi(r) = 1 + c2(r) m(r) / (1 - share): variance / Poisson variance for a cell of typical size at r (m = its expected count)
+    n = count, M = molecules of the OTHER genes in the cell, mu = expected count from the neighbours alone, rel = squared relative error of mu
+    (the model gives the share p of the total; here mu = M p / (1 - p): with the gene inside its own total, a frequent gene looks falsely regular)
+    r2 = (n - mu)^2      E[r2] = floor + rel mu^2 + c2(r) mu^2      floor = mu (chance)
+    phi(r) = 1 + c2(r) m(r): variance / Poisson variance for a cell of typical size at r (m = its expected count)
     c2(r) = [sum w u (r2 - floor - rel mu^2) + k0 b ctr2] / [sum w u mu^2 + k0 b]      w = closeness, u = mu^2 / V^2 gives less weight to cells whose square is noisy, ctr2 = general trend"""
 import math, numpy as np; from scipy.optimize import minimize; from scipy.spatial.distance import cdist
 FS, K0 = (.5, 1., 2., 4.), (10., 30., 100., 300., np.inf); SQ3 = math.sqrt(3)
@@ -33,9 +34,9 @@ SYS = .2      # the stated error of the expected count is itself uncertain by ab
 rel_ = lambda s: s.er / s.mu**2
 class Local:
     def __init__(s, n, N, mu, rel, lr, P, sec, hid=None):
-        s.v = ~hid if hid is not None else np.ones(len(n), bool); s.n, s.N, s.mu, s.P, s.sec, s.L = n.astype(float), N, np.maximum(mu, 1e-6), P, sec, np.exp(np.clip(lr, math.log(20.), math.log(20000.))); s.r2 = (s.n - s.mu)**2; s.fl = s.mu * np.maximum(1 - s.mu / N, .05); s.er = np.minimum(rel, 5) * s.mu**2; s.Nt = np.median(N); s.lev = np.log(s.mu / N * s.Nt); v = s.v; s.tr = trends(s.r2[v], s.fl[v], s.er[v], s.mu[v], s.lev[v]); s.ct = s.tr["f"](s.lev); s.V = s.fl + s.er + s.ct * s.mu**2
+        s.v = ~hid if hid is not None else np.ones(len(n), bool); s.n, s.N, s.mu, s.P, s.sec, s.L = n.astype(float), N, np.maximum(mu, 1e-6), P, sec, np.exp(np.clip(lr, math.log(20.), math.log(20000.))); s.r2 = (s.n - s.mu)**2; s.fl = s.mu.copy(); s.er = np.minimum(rel, 5) * s.mu**2; s.Nt = np.median(N); s.lev = np.log(s.mu / N * s.Nt); v = s.v; s.tr = trends(s.r2[v], s.fl[v], s.er[v], s.mu[v], s.lev[v]); s.ct = s.tr["f"](s.lev); s.V = s.fl + s.er + s.ct * s.mu**2
         u = s.mu**2 / s.V**2; s.A = u * (s.r2 - s.fl - s.er); s.B = u * s.mu**2; s.b = s.B[v].mean(); s.sl = [np.where(sec == a)[0] for a in np.unique(sec)]; s.D = [cdist(P[a], P[a[v[a]]]) for a in s.sl]; s.noise = ((s.A - s.B * s.ct)[v]**2).sum() / s.B[v].sum()
-        s.mt = np.exp(s.lev); s.sh = np.maximum(1 - s.mt / s.Nt, .05)
+        s.mt = np.exp(s.lev); s.sh = np.ones(len(n))
     def weights(s, f, ring=0.): return [((1 + SQ3 * d / (f * s.L[a])[:, None]) * np.exp(-SQ3 * d / (f * s.L[a])[:, None])) * (a[:, None] != a[s.v[a]][None]) * (d >= ring * s.L[a][:, None]) for a, d in zip(s.sl, s.D)]      # a cell never counts for itself
     def sums(s, W): A, B = np.zeros(len(s.n)), np.zeros(len(s.n)); [(A.__setitem__(a, w @ s.A[a[s.v[a]]]), B.__setitem__(a, w @ s.B[a[s.v[a]]])) for a, w in zip(s.sl, W)]; return A, B
     def c2(s, A, B, k0): return s.ct if np.isinf(k0) else (A + k0 * s.b * s.ct) / (B + k0 * s.b)
@@ -63,8 +64,14 @@ class Local:
         o = np.argsort(g, kind="stable"); Q = np.empty((R + 1, len(q))); Q[0] = q
         for r in range(R): Q[r + 1, o] = q[np.lexsort((rng.random(len(q)), g))]
         T = np.stack([sum(((Q[:, a] @ w.T) * Q[:, a]).sum(1) for a, w in zip(S, W)) for W in Ws]); Z = ((T - T[:, 1:].mean(1, keepdims=True)) / T[:, 1:].std(1, keepdims=True)).max(0); return float((Z >= Z[0]).mean()), float(Z[0])
+def drift(n, mu, lr, P, sec, v):
+    """Do the neighbours have more or fewer molecules than expected? Smoothed log ratio, without the cell itself (worth 20 cells of 'no drift')."""
+    o = np.zeros(len(n)); L = np.exp(np.clip(lr, math.log(20.), math.log(20000.))); k = 20 * mu[v].mean()
+    for u in np.unique(sec): a = np.where(sec == u)[0]; j = a[v[a]]; d = SQ3 * cdist(P[a], P[j]) / L[a][:, None]; w = (1 + d) * np.exp(-d) * (a[:, None] != j[None]); o[a] = np.log((w @ n[j] + k) / (w @ mu[j] + k))
+    return o
 def measure(n, N, mu, rel, lr, P, sec, F=None, hid=None, test=True):
     """Everything for one pair. F = patterns of the other genes (None: neighbours only)."""
-    v = ~hid if hid is not None else np.ones(len(n), bool)
-    if F is not None: c0 = max((((n - mu)**2 - mu)[v]).sum() / (mu[v]**2).sum(), .01); M = np.log(N) - np.log(N).mean(); mu = alike(n.astype(float), mu, np.c_[F, M, M * M], v, c0); mu = mu * n[v].sum() / mu[v].sum()
-    o = Local(n, N, mu, rel, lr, P, sec, hid).fit(); o.pt = o.test() if test else (np.nan, np.nan); return o
+    v = ~hid if hid is not None else np.ones(len(n), bool); n = n.astype(float); p = np.clip(mu / N, 1e-9, .9); M = np.maximum(N - n, 1.); mu = M * p / (1 - p); rel = rel / (1 - p)**2; mu = mu * n[v].sum() / mu[v].sum()
+    c0 = max((((n - mu)**2 - mu)[v]).sum() / (mu[v]**2).sum(), .01); A = drift(n, mu, lr, P, sec, v)[:, None]
+    if F is not None: m = np.log(M) - np.log(M).mean(); A = np.c_[A, F, m, m * m]
+    mu = alike(n, mu, A, v, c0); mu = mu * n[v].sum() / mu[v].sum(); o = Local(n, M, mu, rel, lr, P, sec, hid).fit(); o.pt = o.test() if test else (np.nan, np.nan); return o
