@@ -4,7 +4,7 @@
     r2 = (n - mu)^2      E[r2] = floor + rel mu^2 + c2(r) mu^2      floor = mu (chance)
     phi(r) = 1 + c2(r) m(r): variance / Poisson variance for a cell of typical size at r (m = its expected count)
     c2(r) = [sum w u (r2 - floor - rel mu^2) + k0 b ctr2] / [sum w u mu^2 + k0 b]      w = closeness, u = mu^2 / V^2 gives less weight to cells whose square is noisy, ctr2 = general trend"""
-import math, numpy as np; from scipy.optimize import minimize; from scipy.spatial.distance import cdist
+import math, numpy as np; from scipy.optimize import minimize; from scipy.spatial.distance import cdist; from scipy.spatial import cKDTree
 FS, K0 = (.5, 1., 2., 4.), (10., 30., 100., 300., np.inf); SQ3 = math.sqrt(3)
 def patterns(X, N, sec, folds=10, k=10, seed=0):
     """Main patterns of the other genes. Returns (fold of each gene, [scores computed without the genes of that fold])."""
@@ -12,16 +12,32 @@ def patterns(X, N, sec, folds=10, k=10, seed=0):
     Z -= np.stack([np.bincount(s, Z[:, g]) / c for g in range(Z.shape[1])], 1)[s].astype(np.float32); fold = np.random.default_rng(seed).permutation(Z.shape[1]) % folds; G = Z.T @ Z; out = []
     for u in range(folds): a = np.where(fold != u)[0]; w, V = np.linalg.eigh(G[np.ix_(a, a)].astype(float)); y = Z[:, a] @ V[:, -k:]; out.append(np.clip(y / y.std(0), -4, 4))
     return fold, out
+def nearby(n, M, P, sec, v, c2, ks=(12, 40)):
+    """Plain average of the k nearest visible cells, never the cell itself: expected share and squared relative error (chance and cell differences of those k cells)."""
+    out = []; f = n[v].sum() / M[v].sum()
+    for k in ks:
+        m, e = np.full(len(n), f), np.full(len(n), 0.)
+        for u in np.unique(sec):
+            a = np.where(sec == u)[0]; j = a[v[a]]
+            if len(j) < 5: continue
+            q = min(k + 1, len(j)); I = np.atleast_2d(cKDTree(P[j]).query(P[a], k=q)[1]).reshape(len(a), q); keep = (j[I] != a[:, None]) & (np.cumsum(j[I] != a[:, None], 1) <= k); x, w = n[j][I] * keep, M[j][I] * keep; m[a] = (x.sum(1) + f * 2 * M.mean()) / (w.sum(1) + 2 * M.mean()); y = m[a][:, None] * w; e[a] = (y + c2 * y * y).sum(1) / np.maximum(y.sum(1), 1e-9)**2
+        out.append((m, e))
+    return out
 def alike(n, mu, F, train, c2, folds=5, ridge=5., seed=0):
-    """Expected count corrected by what the other genes say: mu exp(b0 + b F), fitted on other cells."""
-    A = np.c_[np.ones(len(F)), F]; k = np.random.default_rng(seed).permutation(len(n)) % folds; out = np.empty(len(n)); R = ridge * np.eye(A.shape[1]); R[0, 0] = 1e-6
+    """Expected count corrected by what the other genes say: mu exp(b0 + b F), fitted on other cells. Also returns the coefficients (mean over folds)."""
+    A = np.c_[np.ones(len(F)), F]; k = np.random.default_rng(seed).permutation(len(n)) % folds; out = np.empty(len(n)); BB = 0; R = ridge * np.eye(A.shape[1]); R[0, 0] = 1e-6
     for u in range(folds):
         tr = train & (k != u); b = np.zeros(A.shape[1]); a, y, m = A[tr], n[tr], mu[tr]
         for _ in range(25):
             e = m * np.exp(np.clip(a @ b, -3, 3)); w = 1 / (1 + c2 * e); d = np.linalg.solve((a * (w * e)[:, None]).T @ a + R, a.T @ (w * (y - e)) - R @ b); b += np.clip(d, -1, 1)
             if np.abs(d).max() < 1e-5: break
-        q = k == u; out[q] = mu[q] * np.exp(np.clip(A[q] @ b, -3, 3))
-    return out
+        q = k == u; out[q] = mu[q] * np.exp(np.clip(A[q] @ b, -3, 3)); BB = BB + b / folds
+    return out, BB
+def against_neighbours(F, lr, P, sec):
+    """State of a cell minus the average state of its neighbours (same distances as the map; the map already contains the smooth part)."""
+    o = np.empty_like(F, float); L = np.exp(np.clip(lr, math.log(20.), math.log(20000.)))
+    for u in np.unique(sec): a = np.where(sec == u)[0]; d = SQ3 * cdist(P[a], P[a]) / L[a][:, None]; w = (1 + d) * np.exp(-d) * (1 - np.eye(len(a))); o[a] = F[a] - (w @ F[a]) / (w.sum(1, keepdims=True) + 1e-3)
+    return o
 def ds(r2, V): return -np.log(V) - r2 / V
 def trends(r2, fl, er, mu, lev):
     """Same variance rule everywhere: Poisson | constant ratio to Poisson | constant relative difference | relative difference that follows the level."""
@@ -65,8 +81,13 @@ class Local:
         for r in range(R): Q[r + 1, o] = q[np.lexsort((rng.random(len(q)), g))]
         T = np.stack([sum(((Q[:, a] @ w.T) * Q[:, a]).sum(1) for a, w in zip(S, W)) for W in Ws]); Z = ((T - T[:, 1:].mean(1, keepdims=True)) / T[:, 1:].std(1, keepdims=True)).max(0); return float((Z >= Z[0]).mean()), float(Z[0])
 def measure(n, N, mu, rel, lr, P, sec, F=None, hid=None, test=True):
-    """Everything for one pair. F = patterns of the other genes (None: neighbours only)."""
+    """Everything for one pair. F = patterns of the other genes (None: neighbours only).
+    Expected count = model map ^ (1 - a - b) x average of 12 neighbours ^ a x average of 40 neighbours ^ b [x effect of the state of the cell]; a and b are learned: 0 if the model map is enough. None of them has seen the cell."""
     v = ~hid if hid is not None else np.ones(len(n), bool); n = n.astype(float); p = np.clip(mu / N, 1e-9, .9); M = np.maximum(N - n, 1.); mu = M * p / (1 - p); rel = rel / (1 - p)**2; mu = mu * n[v].sum() / mu[v].sum()
-    c0 = max((((n - mu)**2 - mu)[v]).sum() / (mu[v]**2).sum(), .01); 
-    if F is not None: m = np.log(M) - np.log(M).mean(); mu = alike(n, mu, np.c_[F, m, m * m], v, c0); mu = mu * n[v].sum() / mu[v].sum()
-    o = Local(n, M, mu, rel, lr, P, sec, hid).fit(); o.pt = o.test() if test else (np.nan, np.nan); return o
+    c0 = max((((n - mu)**2 - mu)[v]).sum() / (mu[v]**2).sum(), .01); K = nearby(n, M, P, sec, v, c0); A = np.stack([np.log(M * m / mu) for m, _ in K], 1)
+    if F is not None: m = np.log(M) - np.log(M).mean(); A = np.c_[A, against_neighbours(np.c_[F, m, m * m], lr, P, sec)]
+    m0 = mu; mu, b = alike(n, m0, A, v, c0)
+    for _ in range(2):      # a negative weight for an average of neighbours makes no sense: leave it out
+        if (b[1:3] < 0).any(): A[:, :2] *= (b[1:3] > 0); mu, b = alike(n, m0, A, v, c0); b[1:3] = np.maximum(b[1:3], 0) * (np.abs(A[:, :2]).sum(0) > 0)
+    mu = mu * n[v].sum() / mu[v].sum(); rel = (abs(1 - b[1] - b[2]) * np.sqrt(rel) + abs(b[1]) * np.sqrt(K[0][1]) + abs(b[2]) * np.sqrt(K[1][1]))**2      # the three share the same neighbours: errors add up fully (cautious)
+    o = Local(n, M, mu, rel, lr, P, sec, hid).fit(); o.pt = o.test() if test else (np.nan, np.nan); o.mix = b[1:3]; return o
