@@ -35,7 +35,8 @@ def one(t):
 if __name__ == "__main__":
     T = pd.Series(lab).value_counts(); T = T[T >= 1200].index.tolist(); T = T[-int(sys.argv[3]):] if len(sys.argv) > 3 else T
     with Pool(16) as p: d = pd.DataFrame(sum(p.map(one, T, 1), []))
-    d.to_parquet(out); pd.set_option("display.width", 220); print(len(d), "pairs,", d.type.nunique(), "types; regions per type", d.groupby("type").regions.first().describe()[["min", "50%", "max"]].tolist(), "; median side of a region", round(d["size"].median()), "um")
+    d.to_parquet(out); pd.set_option("display.width", 220); d = d[(d.regions >= 100) | (len(sys.argv) > 3)];      # rare types: regions too wide to be called local
+    print(len(d), "pairs,", d.type.nunique(), "types; regions per type", d.groupby("type").regions.first().describe()[["min", "50%", "max"]].tolist(), "; median side of a region", round(d["size"].median()), "um")
     for nm in ("", "null_", "loc_"):
         for q in ("all", "hi", "lo", "tight", "loose"):
             e = d[d[nm + q + "_mean"] > 1]; F, se = e[nm + q], e[nm + q + "_se"]; print(f"{nm + q:11s} regions with mean > 1: {len(e):5d} | median F {F.median():.3f}, 1st pct {F.quantile(.01):.3f} | median cv2 {e[nm + q + '_cv2'].median():.3f} | F < 1: {100 * (F < 1).mean():5.1f}% | clearly below 1 (3 se): {int((F + 3 * se < 1).sum())}")
