@@ -26,7 +26,9 @@ def trends(r2, fl, er, mu, lev):
     """Same variance rule everywhere: Poisson | constant ratio to Poisson | constant relative difference | relative difference that follows the level."""
     f = lambda V: -ds(r2, V).sum(); mm = lambda h, x0, bd: minimize(h, x0, method="L-BFGS-B", bounds=bd).x; x = np.clip(lev, *np.quantile(lev, [.01, .99])); s0 = max((r2 - fl - er).sum() / (mu * mu).sum(), 1e-4)
     p = mm(lambda q: f(fl * math.exp(q[0]) + er), [.1], [(-1.5, 6)])[0]; c = mm(lambda q: f(fl + er + math.exp(q[0]) * mu * mu), [math.log(s0)], [(-14, 5)])[0]; g = min((minimize(lambda q: f(fl + er + np.exp(np.clip(q[0] + q[1] * (x - x.mean()), -30, 6)) * mu * mu), [c, b0], method="L-BFGS-B", bounds=[(-14, 5), (-4, 3)]) for b0 in (0., -.7)), key=lambda o: o.fun).x
-    xm, lo, hi = x.mean(), x.min(), x.max(); return dict(phi=math.exp(p), c2=math.exp(c), a=g[0], b=g[1], f=lambda l: np.exp(np.clip(g[0] + g[1] * (np.clip(l, lo, hi) - xm), -30, 6)))
+    xm, lo, hi = x.mean(), x.min(), x.max(); cc = np.exp(np.clip(g[0] + g[1] * (x - xm), -30, 6)); V = fl + er + cc * mu * mu; h = cc * mu * mu / V; J = np.c_[h, h * (x - xm)]; Hi = np.linalg.pinv(J.T @ J + 1e-9 * np.eye(2)); e = (r2 - V) / V; S = Hi @ ((J * e[:, None]).T @ (J * e[:, None])) @ Hi; pen = np.linalg.inv(np.linalg.inv(S + 1e-12 * np.eye(2)) + np.diag([1 / 9., 1.]))
+    def se(l): d = np.clip(l, lo, hi) - xm; return np.exp(np.clip(g[0] + g[1] * d, -30, 6)) * np.sqrt(np.minimum(pen[0, 0] + 2 * d * pen[0, 1] + d * d * pen[1, 1], 4.))
+    return dict(phi=math.exp(p), c2=math.exp(c), a=g[0], b=g[1], se=se, f=lambda l: np.exp(np.clip(g[0] + g[1] * (np.clip(l, lo, hi) - xm), -30, 6)))
 class Local:
     def __init__(s, n, N, mu, rel, lr, P, sec, hid=None):
         s.v = ~hid if hid is not None else np.ones(len(n), bool); s.n, s.N, s.mu, s.P, s.sec, s.L = n.astype(float), N, np.maximum(mu, 1e-6), P, sec, np.exp(np.clip(lr, math.log(20.), math.log(20000.))); s.r2 = (s.n - s.mu)**2; s.fl = s.mu * np.maximum(1 - s.mu / N, .05); s.er = np.minimum(rel, 5) * s.mu**2; s.Nt = np.median(N); s.lev = np.log(s.mu / N * s.Nt); v = s.v; s.tr = trends(s.r2[v], s.fl[v], s.er[v], s.mu[v], s.lev[v]); s.ct = s.tr["f"](s.lev); s.V = s.fl + s.er + s.ct * s.mu**2
@@ -45,10 +47,10 @@ class Local:
                 q = ds(s.r2[v], s.var(s.c2(A, B, k))[v]).sum(); s.grid[f, k] = q
                 if best is None or q > best[0]: best = (q, f, k, A, B, W)
         _, s.f, s.k0, A, B, W = best; s.c = s.c2(A, B, s.k0); s.gain = best[0] - s.grid[1., np.inf]; s.p = s.phi(s.c)
-        if np.isinf(s.k0): s.se = np.zeros(len(s.n)); s.neff = np.full(len(s.n), float(v.sum())); s.se += math.sqrt(s.noise / s.B[v].sum()); return s      # no local part: only the error of the trend (rough)
+        if np.isinf(s.k0): s.se = np.zeros(len(s.n)); s.neff = np.full(len(s.n), float(v.sum())); s.se = np.sqrt(s.tr["se"](s.lev)**2 + s.noise / s.B[v].sum() * .25); return s      # no local part: only the error of the trend
         K = s.k0 * s.b; e2 = np.zeros(len(s.n)); w1 = np.zeros(len(s.n)); w2 = np.zeros(len(s.n))
         for a, w in zip(s.sl, W): j = a[v[a]]; e2[a] = (w * w) @ ((s.A - s.B * s.c)[j]**2); w1[a] = w.sum(1); w2[a] = (w * w).sum(1)
-        s.neff = w1**2 / np.maximum(w2, 1e-12); e0 = w2 * s.noise * s.b; s.se = np.sqrt((np.maximum(e2, .5 * e0)) / (B + K)**2 + (K / (B + K))**2 * s.noise / K); return s
+        s.neff = w1**2 / np.maximum(w2, 1e-12); e0 = w2 * s.noise * s.b; s.se = np.sqrt((K / (B + K) * s.tr["se"](s.lev))**2 + (np.maximum(e2, .5 * e0)) / (B + K)**2 + (K / (B + K))**2 * s.noise / K); return s
     def test(s, R=199, seed=0):
         """Do tight and loose cells gather in space, beyond the level? Scores shuffled between cells of the same slice and similar level."""
         v = np.where(s.v)[0]; q = np.clip((s.r2 / s.V)[v], 0, 20); rng = np.random.default_rng(seed); g = np.empty(len(v), int); ps = {c: k for k, c in enumerate(v)}; S = [np.array([ps[c] for c in a[s.v[a]]], int) for a in s.sl]
