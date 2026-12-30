@@ -87,3 +87,22 @@ Reported without a pass mark, because they are situations where we expect to be 
 - P4: excitatory neurons have a larger share of pairs with varying v than vascular cells.
 - P5: 3D beats 2D on hidden atlas cells for the smooth mean.
 - Note of 2026-12-25: the atlas was opened during development; P5 is already refuted for plain 3D, and 3D with a slice-specific part was added afterwards, so it is exploratory.
+
+## Local variance, step 1: a measurement (2026-12-30, asked by the user; written before any result)
+Goal: for each gene, cell type and place r: phi(r) = variance of the counts of close and alike cells / Poisson variance (1 = Poisson, may go below 1), and c2(r) = (phi - 1) / level = squared relative difference between cells (may be negative). The current model is not changed.
+Method (locvar.py, run_mean.py)
+- Expected count of a cell: map of the current model computed WITHOUT that cell (EP cavity), with its error, which is subtracted. Shorter walk than usual (80 + 160 rounds), checked against the usual one.
+- Alike: the expected count is corrected by what the OTHER genes of the cell say (10 main patterns computed without the gene, and the size of the cell), fitted on other cells (5 folds). Both versions are reported; "alike" is the main one.
+- Floor: mu (1 - mu/N), because the total N of the cell is known and contains the gene.
+- Local average: same kernel shape and same local distances as the map of the current model, multiplied by one factor f in {.25, .5, 1, 2, 4}, pulled to the general trend c2 = exp(a + b log level) with a strength k0 in {10, 30, 100, 300, infinity} cells. (f, k0) chosen per pair on visible cells, each cell predicted without itself.
+Fake genes (sim_locvar.py; real positions, sizes and types; development seeds 1-9; confirmation ONCE on seed 700)
+ P0 perfect Poisson | TR constant relative difference, strong map (trap: phi copies the map) | OO on/off cells, constant share, map | SB sharp borders of the mean, constant difference | LT difference falls with the level | LV difference changes in space on its own | SU 0.6 x Poisson in a quarter of the tissue | MX share of on cells changes in space | ST part of the difference is visible in the other genes
+ F1 90% bars of c2(r) contain the truth in 80 to 97% of the cells, averaged over P0, TR, LT, LV, SU (SB, OO, MX reported).
+ F2 "variance is local beyond the level" (p < .05, scores shuffled between cells of the same slice and similar level): at most 10% of P0, TR, LT genes (OO and SB reported apart: known hard cases).
+ F3 SU: true zone found below 1 (upper 95% end < 1) in more cells than in P0; in P0 at most 5% of the cells.
+Real tissue: 500 random gene x type pairs with at least .3 molecule per cell and 1000 cells in mouse 1, the same pairs in mouse 2; 10% hidden cells as before.
+ Score (two moments only, valid below Poisson too): - log V - (y - mu)^2 / V on hidden cells, V = predicted variance. Difference summed over pairs, 95% interval by slices.
+ R1 trend better than constant relative difference | R2 local better than trend: main result. Passed if the interval is above 0 in both mice.
+ R3 observed variance of hidden cells in the thirds predicted tight / middle / loose must follow the prediction (reported).
+ R4 below Poisson: hidden cells where the map says "below 1" (upper 95% end < 1): observed ratio, with interval. Compared with fake P0 genes.
+Mouse 1 is looked at first; mouse 2 is run after the method is fixed. Mouse 2 is no longer an untouched mouse.
