@@ -64,14 +64,9 @@ class Local:
         o = np.argsort(g, kind="stable"); Q = np.empty((R + 1, len(q))); Q[0] = q
         for r in range(R): Q[r + 1, o] = q[np.lexsort((rng.random(len(q)), g))]
         T = np.stack([sum(((Q[:, a] @ w.T) * Q[:, a]).sum(1) for a, w in zip(S, W)) for W in Ws]); Z = ((T - T[:, 1:].mean(1, keepdims=True)) / T[:, 1:].std(1, keepdims=True)).max(0); return float((Z >= Z[0]).mean()), float(Z[0])
-def drift(n, mu, lr, P, sec, v):
-    """Do the neighbours have more or fewer molecules than expected? Smoothed log ratio, without the cell itself (worth 20 cells of 'no drift')."""
-    o = np.zeros(len(n)); L = np.exp(np.clip(lr, math.log(20.), math.log(20000.))); k = 20 * mu[v].mean()
-    for u in np.unique(sec): a = np.where(sec == u)[0]; j = a[v[a]]; d = SQ3 * cdist(P[a], P[j]) / L[a][:, None]; w = (1 + d) * np.exp(-d) * (a[:, None] != j[None]); o[a] = np.log((w @ n[j] + k) / (w @ mu[j] + k))
-    return o
 def measure(n, N, mu, rel, lr, P, sec, F=None, hid=None, test=True):
     """Everything for one pair. F = patterns of the other genes (None: neighbours only)."""
     v = ~hid if hid is not None else np.ones(len(n), bool); n = n.astype(float); p = np.clip(mu / N, 1e-9, .9); M = np.maximum(N - n, 1.); mu = M * p / (1 - p); rel = rel / (1 - p)**2; mu = mu * n[v].sum() / mu[v].sum()
-    c0 = max((((n - mu)**2 - mu)[v]).sum() / (mu[v]**2).sum(), .01); A = drift(n, mu, lr, P, sec, v)[:, None]
-    if F is not None: m = np.log(M) - np.log(M).mean(); A = np.c_[A, F, m, m * m]
-    mu = alike(n, mu, A, v, c0); mu = mu * n[v].sum() / mu[v].sum(); o = Local(n, M, mu, rel, lr, P, sec, hid).fit(); o.pt = o.test() if test else (np.nan, np.nan); return o
+    c0 = max((((n - mu)**2 - mu)[v]).sum() / (mu[v]**2).sum(), .01); 
+    if F is not None: m = np.log(M) - np.log(M).mean(); mu = alike(n, mu, np.c_[F, m, m * m], v, c0); mu = mu * n[v].sum() / mu[v].sum()
+    o = Local(n, M, mu, rel, lr, P, sec, hid).fit(); o.pt = o.test() if test else (np.nan, np.nan); return o
